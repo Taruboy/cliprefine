@@ -37,6 +37,8 @@ pub enum StorageError {
     Crypto(#[from] windows::core::Error),
     #[error(transparent)]
     Random(#[from] getrandom::Error),
+    #[error(transparent)]
+    Image(#[from] image::ImageError),
     #[error("더 새로운 버전의 ClipRefine에서 만든 기록입니다(형식 {0}).")]
     UnsupportedSchema(i64),
     #[error("이전 기록을 {}(으)로 옮겼지만 새 기록을 만들지 못했습니다: {source}", .locked_dir.display())]

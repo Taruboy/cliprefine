@@ -25,7 +25,8 @@ pub enum Filter {
     Pinned,
 }
 
-#[derive(Debug, Clone, Serialize)]
+/// No `Debug`: it could print clipboard contents.
+#[derive(Clone, Serialize)]
 pub struct ClipboardItemDto {
     pub id: i64,
     pub content_type: ContentType,

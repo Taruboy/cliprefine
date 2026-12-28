@@ -1,5 +1,6 @@
 //! Encrypted clipboard history: opening, migration and recovery.
 
+use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
@@ -63,7 +64,8 @@ pub struct Opened {
 }
 
 /// A captured clipboard entry, before the database assigns its id and usage data.
-#[derive(Debug, Clone)]
+/// No `Debug` here or below: it could print clipboard contents.
+#[derive(Clone)]
 pub struct NewItem {
     pub content_hash: String,
     pub content_type: ContentType,
@@ -80,7 +82,7 @@ pub struct NewItem {
     pub source_app_exe: Option<String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct StoredItem {
     pub id: i64,
     pub item: NewItem,
@@ -138,7 +140,12 @@ impl Storage {
              ON CONFLICT (content_hash) DO UPDATE SET
                  last_used_at = excluded.last_used_at,
                  use_count = use_count + 1,
-                 html_text = COALESCE(excluded.html_text, html_text)
+                 -- A plain copy of formatted text must not lose the formatting.
+                 content_type = CASE WHEN excluded.html_text IS NULL
+                     THEN content_type ELSE excluded.content_type END,
+                 html_text = COALESCE(excluded.html_text, html_text),
+                 preview_snippet = excluded.preview_snippet,
+                 is_sensitive = excluded.is_sensitive
              RETURNING id",
             named_params! {
                 ":content_hash": item.content_hash,
@@ -272,6 +279,48 @@ impl Storage {
             files.extend(row.get::<_, Option<String>>(1)?);
         }
         Ok(files)
+    }
+
+    pub fn image_files(&self) -> Result<HashSet<String>> {
+        let mut statement = self.conn.prepare(
+            "SELECT image_path FROM clipboard_items WHERE image_path IS NOT NULL
+             UNION SELECT thumb_path FROM clipboard_items WHERE thumb_path IS NOT NULL",
+        )?;
+        let files = statement.query_map([], |row| row.get(0))?;
+        Ok(files.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn excluded_apps(&self) -> Result<Vec<String>> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT exe_name FROM excluded_apps ORDER BY exe_name COLLATE NOCASE")?;
+        let apps = statement.query_map([], |row| row.get(0))?;
+        Ok(apps.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn is_excluded(&self, exe: &str) -> Result<bool> {
+        // Lowercasing here also covers letters that SQLite's NOCASE leaves alone.
+        let exe = exe.to_lowercase();
+        Ok(self
+            .excluded_apps()?
+            .iter()
+            .any(|app| app.to_lowercase() == exe))
+    }
+
+    /// Replaces the whole list.
+    pub fn set_excluded_apps(&mut self, exes: &[String], now: i64) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM excluded_apps", [])?;
+        let mut seen = HashSet::new();
+        for exe in exes.iter().map(|exe| exe.trim()) {
+            if !exe.is_empty() && seen.insert(exe.to_lowercase()) {
+                tx.execute(
+                    "INSERT INTO excluded_apps (exe_name, created_at) VALUES (?1, ?2)",
+                    (exe, now),
+                )?;
+            }
+        }
+        Ok(tx.commit()?)
     }
 }
 
@@ -886,5 +935,66 @@ mod tests {
                 name.starts_with("locked-")
             })
             .collect()
+    }
+
+    #[test]
+    fn formatted_recopy_upgrades_the_type_and_plain_recopy_keeps_it() {
+        let (_d, s) = open();
+        let mut rich = text("h", "본문");
+        rich.content_type = ContentType::RichText;
+        rich.html_text = Some("<b>본문</b>".into());
+        let kind = |id| s.get(id).unwrap().unwrap().item.content_type;
+        let id = s.upsert(&text("h", "본문"), 1).unwrap();
+        s.upsert(&rich, 2).unwrap();
+        assert_eq!(kind(id), ContentType::RichText);
+        s.upsert(&text("h", "본문"), 3).unwrap();
+        assert_eq!(kind(id), ContentType::RichText);
+    }
+
+    #[test]
+    fn recopy_refreshes_masking() {
+        let (_d, s) = open();
+        let mut hidden = text("h", "값");
+        hidden.is_sensitive = true;
+        hidden.preview_snippet = "••••••••".into();
+        let id = s.upsert(&text("h", "값"), 1).unwrap();
+        s.upsert(&hidden, 2).unwrap();
+        let item = s.get(id).unwrap().unwrap().item;
+        assert!(item.is_sensitive);
+        assert_eq!(item.preview_snippet, "••••••••");
+    }
+
+    #[test]
+    fn excluded_apps_ignore_case_and_are_replaced_as_a_whole() {
+        let (_d, mut s) = open();
+        s.set_excluded_apps(
+            &[
+                "notepad.exe".into(),
+                " NOTEPAD.EXE ".into(),
+                "".into(),
+                "KeePass.exe".into(),
+            ],
+            1,
+        )
+        .unwrap();
+        assert_eq!(s.excluded_apps().unwrap(), ["KeePass.exe", "notepad.exe"]);
+        assert!(s.is_excluded("Notepad.exe").unwrap());
+        assert!(!s.is_excluded("code.exe").unwrap());
+        s.set_excluded_apps(&["code.exe".into()], 2).unwrap();
+        assert!(!s.is_excluded("notepad.exe").unwrap());
+    }
+
+    #[test]
+    fn lists_every_referenced_image_file() {
+        let (_d, s) = open();
+        let mut image = text("i", "");
+        image.image_path = Some("i.bin".into());
+        image.thumb_path = Some("thumb_i.bin".into());
+        s.upsert(&image, 1).unwrap();
+        s.upsert(&text("t", "글"), 2).unwrap();
+        assert_eq!(
+            s.image_files().unwrap(),
+            ["i.bin".to_string(), "thumb_i.bin".into()].into()
+        );
     }
 }

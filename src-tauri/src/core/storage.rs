@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSql, ToSqlOutput, ValueRef};
-use rusqlite::{Connection, ErrorCode, OptionalExtension, Row, TransactionBehavior, named_params};
+use rusqlite::{
+    Connection, ErrorCode, OptionalExtension, Params, Row, TransactionBehavior, named_params,
+};
 
 use crate::core::crypto;
 use crate::dto::{ClipboardItemDto, ContentType, Filter};
@@ -22,6 +24,7 @@ const HISTORY_FILES: [&str; 5] = [
     KEY_FILE,
 ];
 const SCHEMA_VERSION: i64 = 1;
+const DAY_MS: i64 = 86_400_000;
 const MIGRATION_001: &str = include_str!("../../migrations/001_init.sql");
 
 #[derive(Debug, thiserror::Error)]
@@ -200,6 +203,45 @@ impl Storage {
                 |row| row.get(0),
             )
             .optional()?)
+    }
+
+    /// Like the other removals, returns the image files that no longer belong to any item.
+    pub fn delete(&self, id: i64) -> Result<Vec<String>> {
+        self.delete_where("id = ?1", [id])
+    }
+
+    pub fn clear_unpinned(&self) -> Result<Vec<String>> {
+        self.delete_where("is_pinned = 0", [])
+    }
+
+    /// Removes unpinned items that are too old or beyond the newest `max_items`.
+    pub fn gc(&self, max_items: u32, retention_days: u32, now: i64) -> Result<Vec<String>> {
+        self.delete_where(
+            "is_pinned = 0 AND (
+                 last_used_at < :oldest
+                 OR id NOT IN (
+                     SELECT id FROM clipboard_items WHERE is_pinned = 0
+                     ORDER BY last_used_at DESC, id DESC LIMIT :max_items
+                 )
+             )",
+            named_params! {
+                ":oldest": now - i64::from(retention_days) * DAY_MS,
+                ":max_items": max_items,
+            },
+        )
+    }
+
+    fn delete_where(&self, condition: &str, params: impl Params) -> Result<Vec<String>> {
+        let mut statement = self.conn.prepare(&format!(
+            "DELETE FROM clipboard_items WHERE {condition} RETURNING image_path, thumb_path"
+        ))?;
+        let mut rows = statement.query(params)?;
+        let mut files = Vec::new();
+        while let Some(row) = rows.next()? {
+            files.extend(row.get::<_, Option<String>>(0)?);
+            files.extend(row.get::<_, Option<String>>(1)?);
+        }
+        Ok(files)
     }
 }
 
@@ -626,5 +668,59 @@ mod tests {
             assert!(!bytes.is_empty(), "{f}");
             assert!(!bytes.windows(15).any(|w| w == b"PLAINTEXTMARKER"), "{f}");
         }
+    }
+
+    const DAY: i64 = 86_400_000;
+
+    #[test]
+    fn gc_limits_count_without_counting_pinned_items() {
+        let (_d, s) = open();
+        let ids: Vec<i64> = (0..5)
+            .map(|n| s.upsert(&text(&n.to_string(), "본문"), n).unwrap())
+            .collect();
+        s.toggle_pin(ids[0]).unwrap();
+        s.gc(2, 30, 10).unwrap();
+        assert_eq!(found(&s, ""), [ids[0], ids[4], ids[3]]);
+    }
+
+    #[test]
+    fn gc_expires_only_items_older_than_the_limit() {
+        let (_d, s) = open();
+        let now = 100 * DAY;
+        let old = s.upsert(&text("old", "본문"), now - 30 * DAY - 1).unwrap();
+        let edge = s.upsert(&text("edge", "본문"), now - 30 * DAY).unwrap();
+        let pinned = s.upsert(&text("pin", "본문"), 0).unwrap();
+        s.toggle_pin(pinned).unwrap();
+        s.gc(1000, 30, now).unwrap();
+        assert!(s.get(old).unwrap().is_none());
+        assert_eq!(found(&s, ""), [pinned, edge]);
+    }
+
+    #[test]
+    fn removal_returns_image_files_and_clears_the_search_index() {
+        let (_d, s) = open();
+        let mut img = text("i", "지울내용");
+        img.image_path = Some("i.bin".into());
+        img.thumb_path = Some("thumb_i.bin".into());
+        let id = s.upsert(&img, 1).unwrap();
+        assert_eq!(s.delete(id).unwrap(), ["i.bin", "thumb_i.bin"]);
+        assert!(s.delete(id).unwrap().is_empty());
+        assert_eq!(found(&s, "지울내용").len(), 0);
+        // rank = 1이면 검색 인덱스를 원본 테이블과도 비교한다.
+        s.conn
+            .execute_batch(
+                "INSERT INTO clipboard_fts(clipboard_fts, rank) VALUES ('integrity-check', 1)",
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn clear_keeps_pinned_items() {
+        let (_d, s) = open();
+        let keep = s.upsert(&text("a", "본문"), 1).unwrap();
+        s.upsert(&text("b", "본문"), 2).unwrap();
+        s.toggle_pin(keep).unwrap();
+        s.clear_unpinned().unwrap();
+        assert_eq!(found(&s, ""), [keep]);
     }
 }

@@ -75,33 +75,52 @@ fn is_json(text: &str) -> bool {
     text.starts_with(['{', '[']) && serde_json::from_str::<serde_json::Value>(text).is_ok()
 }
 
-/// Lines that mean something on their own, such as code, tables, lists and logs.
+/// Code and tables, where even spaces and blank lines matter.
+pub fn has_layout(text: &str) -> bool {
+    content_lines(text).any(|line| {
+        line.contains('\t') || line.starts_with("  ") || line.trim_end().ends_with(['{', '}', ';'])
+    })
+}
+
+/// Lines that mean something on their own, such as code, tables, lists, chats and logs.
 pub fn has_line_structure(text: &str) -> bool {
-    static LIST_ITEM: LazyLock<Regex> = LazyLock::new(|| pattern(r"^\s*(?:[-*•]|\d+[.)])\s"));
-    static OPTION: LazyLock<Regex> = LazyLock::new(|| pattern(r"\s--?[A-Za-z]"));
-    // One such line may be chance in a paragraph, so these count only from the second one on.
-    static DATED: LazyLock<Regex> = LazyLock::new(|| {
-        pattern(r"^\s*\[?(?:\d{4}[-./]\d{1,2}[-./]\d{1,2}|\d{1,2}:\d{2})(?:\D|$)")
-    });
-    static SQL: LazyLock<Regex> = LazyLock::new(|| {
+    static MARKED: LazyLock<Regex> = LazyLock::new(|| {
         pattern(
-            r"^\s*(?:SELECT|FROM|WHERE|AND|ORDER BY|GROUP BY|INSERT|UPDATE|DELETE|JOIN|VALUES|SET)\b",
+            r"(?x)
+            ^\s*(?:[-*•]|\d+[.)]|[A-Za-z][.)])\s      # list item
+            | ^\s*[·○●◦▪▫■□▶►※☐☑✓✔①-⑳㉠-㉻]
+            | ^\s*[\#<>|\[$+@/\\~%&=]                  # markup, tag, prompt or diff
+            | \s--?[A-Za-z]                            # command option
+            | [A-Za-z_]\w*\((?:.*[\x22'].*)?\)\s*:?$   # call with no or quoted arguments",
         )
     });
-    let lines = || text.lines().filter(|line| !line.trim().is_empty());
-    lines().any(|line| {
-        line.contains('\t')
-            || line.starts_with("  ")
-            || line.trim_end().ends_with(['{', '}', ';'])
-            || LIST_ITEM.is_match(line)
-            || OPTION.is_match(line)
-    }) || continued_lines(text).any(|line| !line.contains(char::is_whitespace))
-        || [&DATED, &SQL].iter().any(|pattern| {
-            lines()
-                .filter(|line| pattern.is_match(line))
-                .nth(1)
-                .is_some()
+    // One such line may be chance in a paragraph, so these count only from the second one on.
+    static REPEATED: LazyLock<[Regex; 5]> = LazyLock::new(|| {
+        [
+            r"^\s*\d{4}[-./]\d{1,2}[-./]\d{1,2}(?:\D|$)|^\s*\d{1,2}:\d{2}|\d:\d{2}:\d{2}",
+            r"^\s*(?:SELECT|FROM|WHERE|AND|ORDER BY|GROUP BY|INSERT|UPDATE|DELETE|JOIN|VALUES|SET)\b",
+            r"^\s*[가-힣][.)]\s",
+            // A label or an assignment.
+            r"^\s*[^\s:]+(?: [^\s:]+)?:\s|\s:?=\s",
+            r"\)\s*$",
+        ]
+        .map(pattern)
+    });
+    let commas: Vec<usize> = content_lines(text)
+        .map(|line| line.matches(',').count())
+        .collect();
+    has_layout(text)
+        || content_lines(text).any(|line| MARKED.is_match(line))
+        || continued_lines(text).any(|line| !line.contains(char::is_whitespace))
+        || REPEATED.iter().any(|pattern| {
+            let mut matching = content_lines(text).filter(|line| pattern.is_match(line));
+            matching.nth(1).is_some()
         })
+        || commas.len() >= 3 && commas[0] >= 2 && commas.iter().all(|count| *count == commas[0])
+}
+
+fn content_lines(text: &str) -> impl Iterator<Item = &str> {
+    text.lines().filter(|line| !line.trim().is_empty())
 }
 
 /// The trimmed lines that have another line right below them.
@@ -113,7 +132,8 @@ fn continued_lines(text: &str) -> impl Iterator<Item = &str> {
         .map(|(line, _)| line)
 }
 
-/// A paragraph whose lines were cut to fit a page, as when copying from a PDF.
+/// Paragraphs whose lines were cut to fit a page, as when copying from a PDF. Joining the wrong
+/// lines ruins them, so this asks for signs of prose and otherwise says no.
 pub fn is_wrapped_prose(text: &str) -> bool {
     if has_line_structure(text) {
         return false;
@@ -126,7 +146,30 @@ pub fn is_wrapped_prose(text: &str) -> bool {
         |line: &str| -> usize { line.chars().map(|c| 1 + usize::from(!c.is_ascii())).sum() };
     let widest = cut().map(width).max().unwrap_or(0);
     let narrowest = cut().map(width).min().unwrap_or(0);
-    lengths.len() >= 2 && lengths[lengths.len() / 2] >= MIN_WRAPPED_LINE && narrowest * 2 >= widest
+    lengths.len() >= 2
+        && lengths[lengths.len() / 2] >= MIN_WRAPPED_LINE
+        && narrowest * 2 >= widest
+        && paragraphs(text).iter().all(|lines| reads_as_prose(lines))
+}
+
+fn paragraphs(text: &str) -> Vec<Vec<&str>> {
+    let lines: Vec<&str> = text.lines().map(str::trim).collect();
+    lines
+        .split(|line| line.is_empty())
+        .filter(|lines| lines.len() > 1)
+        .map(<[&str]>::to_vec)
+        .collect()
+}
+
+/// Titles, addresses and poems have no full sentence, or start their lines with capitals.
+fn reads_as_prose(lines: &[&str]) -> bool {
+    let has_sentence = lines
+        .iter()
+        .flat_map(|line| line.split_whitespace())
+        .any(|word| word.contains(char::is_alphabetic) && ends_sentence(word));
+    let starts = |test: fn(char) -> bool| lines[1..].iter().filter(|l| l.starts_with(test)).count();
+    let capitals = starts(char::is_uppercase);
+    has_sentence && (capitals < 2 || capitals <= starts(char::is_lowercase))
 }
 
 fn ends_sentence(line: &str) -> bool {
@@ -228,8 +271,8 @@ mod tests {
     fn wrapped_paragraphs_are_still_found() {
         for text in [
             PDF,
-            "The quick brown fox jumps over the lazy dog and then\nruns through the forest until it finally reaches the\nriver where it stops to drink some of the cold water",
-            "이 표준은 2026-12-28 이후에 만든 문서에 적용하며 그 전에\n만든 문서는 담당 부서의 확인을 받은 뒤에 차례대로 바꾸고\n바꾸기 어려운 문서는 따로 목록을 만들어 보관한다",
+            "The quick brown fox jumps over the lazy dog and then\nruns through the forest until it finally reaches the\nriver where it stops to drink some of the cold water.",
+            "이 표준은 2026-12-28 이후에 만든 문서에 적용하며 그 전에\n만든 문서는 담당 부서의 확인을 받은 뒤에 차례대로 바꾸고\n바꾸기 어려운 문서는 따로 목록을 만들어 보관한다.",
         ] {
             assert_eq!(kind(text), ContentType::RichText, "{text}");
         }
@@ -253,5 +296,32 @@ mod tests {
             serde_json::json!({ "epoch_ms": 1735344000123_i64 })
         );
         assert_eq!(meta("글"), serde_json::json!({}));
+    }
+
+    #[test]
+    fn everyday_lines_are_never_joined() {
+        for text in [
+            "· 신규 회원 가입 절차 간소화 방안을 마련한다.\n· 결제 수단 추가와 환불 처리를 자동화한다\n· 고객 문의 응답 시간을 절반으로 줄인다.",
+            "○신규 회원 가입 절차 간소화 방안 마련\n○결제 수단 추가와 환불 처리 자동화 진행\n○고객 문의 응답 시간을 절반으로 줄인다.",
+            "①신규 회원 가입 절차 간소화 방안 마련\n②결제 수단 추가와 환불 처리 자동화 진행\n③고객 문의 응답 시간을 절반으로 줄인다.",
+            "가. 신규 회원 가입 절차 간소화 방안 마련\n나. 결제 수단 추가와 환불 처리 자동화 진행\n다. 고객 문의 응답 시간을 절반으로 줄인다.",
+            "[홍길동] [오후 3:12] 안녕하세요. 내일 회의 몇 시에 시작하나요\n[김민수] [오후 3:13] 오전 열 시에 삼 층 회의실에서 시작해요\n[홍길동] [오후 3:14] 감사합니다. 그때 봬요",
+            "Alice: Hi there. Are you coming to lunch today\nBob: yes, I will be there in about ten minutes\nAlice: great, see you at the usual place then.",
+            "df = pd.read_csv('data.csv')\ndf = df.dropna(subset=['age', 'name'])\nprint('All rows were loaded.')",
+            "import numpy as np\nfrom pandas import DataFrame\nprint('All rows were loaded.')",
+            "# Load the data. Then clean it\nfrom loader import load_rows\nfrom cleaner import clean_rows",
+            "sudo apt install nginx\nsudo systemctl enable nginx\nsudo systemctl start nginx",
+            "[INFO] Server started. Listening on port 8080\n[INFO] Client connected from the local network\n[WARN] Client left early.",
+            "Dec 28 10:00:01 web01 sshd: session opened. User is admin\nDec 28 10:00:02 web01 sshd: session closed for the admin\nDec 28 10:00:09 web01 cron: job finished.",
+            "name, city, favourite food\nMina, Seoul, cold noodles\nJames, London, \"Fish and chips.\"",
+            "server: main web server in Seoul\ndatabase: replica in the second zone\ncache: shared by both. Restart weekly",
+            "Two roads diverged in a yellow wood,\nAnd sorry I could not travel both\nAnd be one traveler, long I stood\nAnd looked down one as far as I could.",
+            "나는 오늘도 창가에 앉아 너를 떠올리며 노래하고\n바람은 아무 말 없이 우리의 이름을 싣고 떠나고\n별은 여전히 그 자리에서 조용히 우리를 비추고",
+            "1200 North Main St. Apartment 4\nSpringfield, Illinois 62704\nUnited States of America",
+            "<li>First item of the list.</li>\n<li>Second item of the list</li>\n<li>Third item of the list</li>",
+            "우유와 달걀을 사고 세탁소에 들르기\n보고서 초안을 검토하고 의견 보내기\n치과 예약을 다음 주로 미루기",
+        ] {
+            assert_eq!(kind(text), ContentType::PlainText, "{text}");
+        }
     }
 }

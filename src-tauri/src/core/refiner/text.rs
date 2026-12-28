@@ -7,7 +7,7 @@ use base64::alphabet::STANDARD;
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 use regex::{Captures, Regex};
 
-use crate::core::classifier::has_line_structure;
+use crate::core::classifier::{has_layout, has_line_structure};
 
 /// Joins the lines of each paragraph. Blank lines between paragraphs stay as they are.
 pub fn unbreak(text: &str) -> String {
@@ -49,16 +49,23 @@ fn line_ending(line: &str) -> &str {
     &line[content.strip_suffix('\r').unwrap_or(content).len()..]
 }
 
-/// Trims both ends and shortens long gaps. Code keeps the indentation of its first line.
+/// Trims both ends and shortens long gaps. Lines that belong together keep their indentation,
+/// and code and tables also keep their blank lines and empty last cells.
 pub fn clean_whitespace(text: &str) -> String {
-    let text = trim_blank_lines(text);
     let content = text.trim();
-    if !content.contains('\n') || !has_line_structure(&text) {
-        return content.to_owned();
+    if !content.contains('\n') || !has_line_structure(text) {
+        return trim_blank_lines(content);
     }
-    let before = text.len() - text.trim_start().len();
-    let first_line = text[..before].rfind('\n').map_or(0, |at| at + 1);
-    text[first_line..].trim_end().to_owned()
+    let start = text.len() - text.trim_start().len();
+    let first_line = text[..start].rfind('\n').map_or(0, |at| at + 1);
+    if !has_layout(text) {
+        return trim_blank_lines(text[first_line..].trim_end());
+    }
+    let end = text.trim_end().len();
+    let last_line = text[end..]
+        .find(['\r', '\n'])
+        .map_or(text.len(), |at| end + at);
+    text[first_line..last_line].trim_end_matches(' ').to_owned()
 }
 
 /// Leaves at most one blank line in a row.
@@ -189,6 +196,11 @@ mod tests {
                 "    if x {\n        y();\n    }",
             ),
             ("가\n\n나", "가\n\n나"),
+            (
+                "def a():\n    return 1\n\n\ndef b():\n    return 2\n",
+                "def a():\n    return 1\n\n\ndef b():\n    return 2",
+            ),
+            ("a\tb\tc\n1\t\t\n2\t3\t\r\n", "a\tb\tc\n1\t\t\n2\t3\t"),
         ] {
             assert_eq!(clean_whitespace(before), after);
         }

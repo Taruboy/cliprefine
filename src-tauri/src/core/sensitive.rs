@@ -68,16 +68,18 @@ pub fn find(text: &str, content_type: ContentType) -> Vec<Range<usize>> {
     static USER_INFO: LazyLock<Regex> = LazyLock::new(|| pattern(r"://[^\s/:@]*:([^\s/]+)@"));
 
     let mut found: Vec<Range<usize>> = TOKEN.find_iter(text).map(|m| m.range()).collect();
-    // How far the last bare and the last double-quoted value reach.
-    let (mut bare_end, mut quoted_end) = (0, 0);
+    // How far the last value of each kind reaches: bare, in double and in single quotes.
+    let (mut bare_end, mut double_end, mut single_end) = (0, 0, 0);
     for name in NAME.find_iter(text) {
         let rest = &text[name.end()..];
         // A value of the same kind inside another ends where that one ends. Reading it again
         // would take minutes for a long line with thousands of names.
         let is_hidden = if rest.starts_with(r#"\""#) {
-            name.end() < quoted_end
+            name.end() < double_end
+        } else if rest.starts_with(r"\'") {
+            name.end() < single_end
         } else {
-            name.end() < bare_end && !rest.starts_with(['"', '\'', '\\'])
+            name.end() < bare_end && !rest.starts_with(['"', '\''])
         };
         let mut add = |start: usize, length: usize| {
             found.push(name.end() + start..name.end() + start + length);
@@ -85,9 +87,12 @@ pub fn find(text: &str, content_type: ContentType) -> Vec<Range<usize>> {
         if !is_hidden && let Some(captures) = VALUE.captures(rest) {
             if let Some(value) = captures.get(1).or(captures.get(2)) {
                 add(value.start(), value.len());
-                if captures.get(1).is_some() {
-                    quoted_end = name.end() + value.end();
-                }
+                let end = if captures.get(1).is_some() {
+                    &mut double_end
+                } else {
+                    &mut single_end
+                };
+                *end = name.end() + value.end();
             } else if let Some(value) = captures.get(3) {
                 let length = query_value_len(value.as_str());
                 add(value.start(), length);
@@ -443,6 +448,8 @@ mod tests {
         for line in [
             r#""token":null,"#.repeat(20_000),
             r#"\"token\":\"abc\","#.repeat(20_000),
+            r#"\\\"token\\\":\\\"abc\\\","#.repeat(20_000),
+            r"\'token\':\'abc\',".repeat(20_000),
         ] {
             assert_eq!(find(&line, ContentType::PlainText).len(), 1);
         }

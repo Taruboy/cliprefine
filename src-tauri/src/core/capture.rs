@@ -151,6 +151,9 @@ mod tests {
         assert_eq!(got.preview_snippet, "password=••••••••");
         assert!(got.is_sensitive && !got.has_refinement);
         assert_eq!(got.byte_size, 16);
+        let id = copy(&s, "비밀번호: hunter2\n다시 hunter2 입력", 2);
+        let shown = s.storage().get(id).unwrap().unwrap().item.preview_snippet;
+        assert_eq!(shown, "비밀번호: •••••••• 다시 •••••••• 입력");
         let id = copy(&s, "https://a.com/?utm_source=x", 2);
         assert!(s.storage().get(id).unwrap().unwrap().item.has_refinement);
     }

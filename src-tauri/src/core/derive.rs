@@ -19,6 +19,12 @@ pub fn derive(text: &str, has_html: bool) -> Derived {
     let classified = classifier::classify(text, has_html);
     let content_type = classified.content_type;
     let secrets = sensitive::find(text, content_type);
+    let hidden = if secrets.is_empty() {
+        Vec::new()
+    } else {
+        // The list has no way to reveal, so a repeated secret must not show there either.
+        sensitive::find_in_refined(text, content_type, text, &secrets)
+    };
     let source = Source {
         content_type,
         text,
@@ -27,7 +33,7 @@ pub fn derive(text: &str, has_html: bool) -> Derived {
     Derived {
         content_type,
         metadata_json: classified.metadata_json,
-        preview_snippet: sensitive::preview(text, &secrets),
+        preview_snippet: sensitive::preview(text, &hidden),
         is_sensitive: !secrets.is_empty(),
         has_refinement: refiner::refine_default(source).is_some(),
     }

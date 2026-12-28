@@ -16,42 +16,77 @@ fn pattern(source: &str) -> Regex {
 
 /// Returns the byte ranges of secrets, sorted and without overlaps.
 pub fn find(text: &str, content_type: ContentType) -> Vec<Range<usize>> {
+    // `(?-u:\b)` also finds a token that directly follows a Korean letter.
     static TOKEN: LazyLock<Regex> = LazyLock::new(|| {
         pattern(
             r"(?x)
-            \bgh[pousr]_[A-Za-z0-9]{36,}
-            | \bgithub_pat_[A-Za-z0-9_]{22,}
-            | \b(?:AKIA|ASIA)[0-9A-Z]{16}\b
-            | \bsk-[A-Za-z0-9_-]{20,}
-            | \bxox[abeoprs]-[A-Za-z0-9-]{10,}
-            | \bAIza[0-9A-Za-z_-]{35}
-            | \beyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]+
+            (?-u:\b) (?:
+                gh[pousr]_[A-Za-z0-9]{36,}
+                | github_pat_[A-Za-z0-9_]{22,}
+                | (?:AKIA|ASIA)[0-9A-Z]{16}(?-u:\b)
+                | sk-[A-Za-z0-9_-]{20,}
+                | xox[abeoprs]-[A-Za-z0-9-]{10,}
+                | AIza[0-9A-Za-z_-]{35}
+                | eyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]+
+            )
             | (?s:-----BEGIN\ [A-Z\ ]*PRIVATE\ KEY(?:\ BLOCK)?-----.*?
                 (?:-----END\ [A-Z\ ]*PRIVATE\ KEY(?:\ BLOCK)?-----|\z))",
         )
     });
-    // The value is in group 1, 2 or 3. A missing closing quote still ends at the line break.
-    static NAMED: LazyLock<Regex> = LazyLock::new(|| {
+    // A name and its separator, up to where the value starts.
+    static NAME: LazyLock<Regex> = LazyLock::new(|| {
         pattern(
             r#"(?ix)
             (?: (?:password|passwd|pwd|token)
               | secret(?:[_-]?(?:access[_-]?)?key)?
               | (?:api|access|private)[_-]?key
               | 비밀번호 | 비번 | 암호 )
-            [\\"']* \s* [:=]+ \s*
+            [\\"'\])]* \s* (?:\([^()\n]{0,20}\) \s*)?
+            [:=：]+ >? \s*"#,
+        )
+    });
+    // The value is in group 1, 2 or 3. A missing closing quote still ends at the line break.
+    static VALUE: LazyLock<Regex> = LazyLock::new(|| {
+        pattern(
+            r#"(?x)^
             (?: \\?"((?:\\.|[^"\\\n])*) | \\?'((?:\\.|[^'\\\n])*) | ([^\s&"'][^\s]*) )"#,
         )
     });
-    static USER_INFO: LazyLock<Regex> = LazyLock::new(|| pattern(r"://[^\s/:@]*:([^\s/@]+)@"));
+    // What follows a name in typed code: `string = "value"`, `&'static str = "value"`.
+    static TYPED_VALUE: LazyLock<Regex> = LazyLock::new(|| {
+        pattern(r#"^(?:[^=\n"']|'\w+\s){1,60}=\s*(?:"((?:\\.|[^"\\\n])*)|'((?:\\.|[^'\\\n])*))"#)
+    });
+    static KOREAN_NOTE: LazyLock<Regex> =
+        LazyLock::new(|| pattern(r"(?:비밀번호|비번|암호)[는은]?[ \t]+([!-~]{4,})"));
+    // Up to the last `@`, because passwords may contain one.
+    static USER_INFO: LazyLock<Regex> = LazyLock::new(|| pattern(r"://[^\s/:@]*:([^\s/]+)@"));
 
     let mut found: Vec<Range<usize>> = TOKEN.find_iter(text).map(|m| m.range()).collect();
-    for captures in NAMED.captures_iter(text) {
-        if let Some(value) = captures.get(1).or(captures.get(2)) {
-            found.push(value.range());
-        } else if let Some(value) = captures.get(3) {
-            found.push(value.start()..value.start() + query_value_len(value.as_str()));
+    for name in NAME.find_iter(text) {
+        let rest = &text[name.end()..];
+        let mut add = |start: usize, length: usize| {
+            found.push(name.end() + start..name.end() + start + length);
+        };
+        if let Some(captures) = VALUE.captures(rest) {
+            if let Some(value) = captures.get(1).or(captures.get(2)) {
+                add(value.start(), value.len());
+            } else if let Some(value) = captures.get(3) {
+                add(value.start(), query_value_len(value.as_str()));
+            }
+        }
+        if let Some(captures) = TYPED_VALUE.captures(rest)
+            && let Some(value) = captures.get(1).or(captures.get(2))
+        {
+            add(value.start(), value.len());
         }
     }
+    found.extend(
+        KOREAN_NOTE
+            .captures_iter(text)
+            .filter_map(|c| c.get(1))
+            .filter(|value| value.as_str().bytes().any(|b| b.is_ascii_digit()))
+            .map(|value| value.range()),
+    );
     found.extend(
         USER_INFO
             .captures_iter(text)
@@ -80,12 +115,16 @@ fn looks_like_password(word: &str) -> bool {
     static EVERYDAY: LazyLock<Regex> = LazyLock::new(|| {
         pattern(
             r"(?x)
-            [/\\]                                         # path
-            | ^[^@]+@[^@]+\.[A-Za-z]{2,}$                 # email
+            ^[^@]+@[^@]+\.[A-Za-z]{2,}$                   # email
             | \.[A-Za-z][A-Za-z0-9]{0,4}$                 # file name
             | ^[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$
-            | ^[A-Z]+-\d+$                                # ticket
-            | ^v?\d+(?:\.\d+)+                            # version",
+            | ^[A-Z]+(?:-\d+)+$                           # ticket or invoice
+            | ^v?\d+(?:\.\d+)+                            # version
+            | ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}[\d:.]*(?:Z|[+-]\d{2}:?\d{2})?$
+            | ^\w+(?:::\w+)+$                             # code path
+            | ^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\(.*\);?$
+            | ^[A-Za-z][A-Za-z0-9+.-]*://                 # address
+            | ^(?:Ctrl|Alt|Shift|Win)\+",
         )
     });
     let has = |test: fn(&u8) -> bool| usize::from(word.bytes().any(|b| test(&b)));
@@ -97,6 +136,20 @@ fn looks_like_password(word: &str) -> bool {
         && word.bytes().all(|b| b.is_ascii_graphic())
         && kinds >= 3
         && !EVERYDAY.is_match(word)
+        && !is_path(word)
+}
+
+/// Random keys often contain a slash, so a slash alone does not make a path.
+fn is_path(word: &str) -> bool {
+    static ROOTED: LazyLock<Regex> =
+        LazyLock::new(|| pattern(r"^(?:[A-Za-z]:[/\\]|\\\\|\.{0,2}/|~/)"));
+    static KEY: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[A-Za-z0-9+/]{32,}={0,2}$"));
+    // Letters, then digits, then an extension. Random text mixes them.
+    static SEGMENT: LazyLock<Regex> =
+        LazyLock::new(|| pattern(r"^[A-Za-z_.-]*[\d._-]*(?:\.[A-Za-z][A-Za-z0-9]{0,4})?$"));
+    word.contains(['/', '\\'])
+        && (ROOTED.is_match(word) && !KEY.is_match(word)
+            || word.split(['/', '\\']).all(|part| SEGMENT.is_match(part)))
 }
 
 fn merge(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
@@ -232,5 +285,80 @@ mod tests {
         assert_eq!(shown.chars().count(), 200);
         assert!(!shown.contains("SUPER"));
         assert_eq!(preview("a \r\n\t b", &[]), "a b");
+    }
+
+    #[test]
+    fn code_and_notes_never_show_the_named_secret() {
+        for text in [
+            "'password' => 'hunter2',",
+            r#"const password: string = "hunter2";"#,
+            r#"password: str = "hunter2""#,
+            r#"let api_key: &str = "hunter2";"#,
+            r#"const TOKEN: &'static str = "hunter2";"#,
+            "$config['password'] = 'hunter2';",
+            r#"password := "hunter2""#,
+            "postgres://admin:P@hunter2@db/app",
+            "postgres://admin:hunter2@ss@db/app",
+            "비밀번호：hunter2",
+            "비밀번호(필수): hunter2",
+            "비밀번호 hunter2",
+            "비번은 hunter2 입니다",
+        ] {
+            assert!(
+                !masked(text).contains("hunter2"),
+                "{text} -> {}",
+                masked(text)
+            );
+        }
+        assert_eq!(
+            masked("postgres://a:P@ss@db/app"),
+            "postgres://a:••••••••@db/app"
+        );
+        assert_eq!(masked("비밀번호 변경 안내"), "비밀번호 변경 안내");
+    }
+
+    #[test]
+    fn masks_tokens_that_follow_korean_letters() {
+        let token = format!("ghp_{}", "aB3".repeat(12));
+        assert_eq!(masked(&format!("토큰{token}")), "토큰••••••••");
+    }
+
+    #[test]
+    fn slashes_do_not_hide_keys_from_masking() {
+        for key in [
+            "wJa9rXUtnFEMI/K7MDENG/bPx4RfiCYEXAMPLEKEY",
+            "3q2+7wAAx9Zk/1Lm0PqRs8TuVwXyZa4bCdEfGhIjKl0=",
+            "/q2+7wAAx9Zk/1Lm0PqRs8TuVwXyZa4bCdEfGhIjKl0=",
+            "P@ss/w0rd1",
+        ] {
+            assert_eq!(masked(key), "••••••••", "{key}");
+        }
+        for path in [
+            "/Users/Me/Projects/App2/src/components",
+            "src/components/Button2/MainPage",
+            "/usr/lib/x86_64-linux-gnu/Qt5",
+            r"\\Server1\Share",
+            "~/Work/v2Api",
+            "github.com/User/repo2/issues/12",
+            "2026-12-28/Report1",
+        ] {
+            assert_eq!(masked(path), path);
+        }
+    }
+
+    #[test]
+    fn leaves_code_dates_and_shortcuts_alone() {
+        for text in [
+            "2026-12-28T10:00:00Z",
+            "2026-12-28T10:00:00.123+09:00",
+            "ContentType::PlainText2",
+            "std::HashMap",
+            "setItems(found)",
+            "document.getElementById('a')",
+            "INV-2026-0012",
+            "Ctrl+Shift+4",
+        ] {
+            assert_eq!(masked(text), text);
+        }
     }
 }

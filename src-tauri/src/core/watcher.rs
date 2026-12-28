@@ -3,6 +3,7 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, mpsc};
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 use windows::Win32::Foundation::{CloseHandle, E_FAIL, HWND, LPARAM, WPARAM};
 use windows::Win32::System::DataExchange::{
@@ -27,6 +28,8 @@ use crate::state::{AppState, now_ms};
 const CF_DIB: u32 = 8;
 const CF_UNICODETEXT: u32 = 13;
 const WM_STOP: u32 = WM_APP;
+/// Windows announces each change once, so giving up loses the copy. Only this thread waits.
+const OPEN_PATIENCE: Duration = Duration::from_secs(2);
 
 // Only a guard against copying huge blocks. `capture::save` applies the real limits, and blocks
 // may be larger than their contents.
@@ -173,7 +176,10 @@ enum RawImage {
 
 /// Returns `None` when the copy may not be kept or cannot be read.
 fn read(state: &AppState, window: HWND) -> Option<Copied> {
-    let clipboard = Clipboard::open(window)?;
+    let Some(clipboard) = Clipboard::open(window, OPEN_PATIENCE) else {
+        eprintln!("another program kept the clipboard, so a copy was not saved");
+        return None;
+    };
     // The active program is usually, but not always, the one that owns the clipboard.
     // SAFETY: no pointers are involved.
     let (owner, active) = unsafe {

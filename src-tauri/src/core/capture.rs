@@ -35,6 +35,7 @@ pub fn save(state: &AppState, snapshot: Snapshot, now: i64) -> Result<Option<i64
         (text_item(text, html), None)
     } else if let Some(image) = snapshot.image {
         let Some(image) = images::encode(&image, MAX_IMAGE_BYTES)? else {
+            eprintln!("an image was too large to keep");
             return Ok(None);
         };
         (image_item(&image), Some(image))

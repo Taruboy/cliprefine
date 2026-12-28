@@ -1,7 +1,7 @@
 //! Thin, safe access to the Windows clipboard.
 
 use std::thread::sleep;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{HGLOBAL, HWND};
 use windows::Win32::System::DataExchange::{
@@ -11,25 +11,25 @@ use windows::Win32::System::DataExchange::{
 use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 use windows::core::HSTRING;
 
-const OPEN_ATTEMPTS: u32 = 5;
 const OPEN_RETRY: Duration = Duration::from_millis(20);
 
 /// The open clipboard. Other programs cannot change it until this is dropped.
 pub struct Clipboard(());
 
 impl Clipboard {
-    /// Retries for a moment, because other programs often hold the clipboard right after a copy.
-    pub fn open(window: HWND) -> Option<Self> {
-        for attempt in 0..OPEN_ATTEMPTS {
-            if attempt > 0 {
-                sleep(OPEN_RETRY);
-            }
+    /// Keeps trying for `patience`, because other programs often hold the clipboard after a copy.
+    pub fn open(window: HWND, patience: Duration) -> Option<Self> {
+        let start = Instant::now();
+        loop {
             // SAFETY: no pointers are involved, and an invalid window only makes the call fail.
             if unsafe { OpenClipboard(window) }.is_ok() {
                 return Some(Self(()));
             }
+            if start.elapsed() >= patience {
+                return None;
+            }
+            sleep(OPEN_RETRY);
         }
-        None
     }
 
     pub fn has(&self, format: u32) -> bool {

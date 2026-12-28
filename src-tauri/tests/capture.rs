@@ -246,8 +246,8 @@ fn watches_an_isolated_clipboard() {
     ignored();
     state.paused.store(false, Ordering::Relaxed);
 
-    // 다른 프로그램이 60ms 동안 클립보드를 잡고 있어도 놓치지 않는다.
-    clipboard.put_and_hold(&[text("잠깐 잡힘")], Duration::from_millis(60));
+    // Another program may keep the clipboard for a while, for example to read a large image.
+    clipboard.put_and_hold(&[text("잠깐 잡힘")], Duration::from_millis(700));
     saved();
 
     assert_eq!(

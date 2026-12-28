@@ -6,9 +6,9 @@ use std::io::{Cursor, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use image::codecs::bmp::BmpDecoder;
-use image::codecs::png::PngDecoder;
+use image::codecs::png::{CompressionType, FilterType, PngDecoder, PngEncoder};
 use image::imageops::thumbnail;
-use image::{DynamicImage, ImageDecoder, ImageFormat, RgbaImage};
+use image::{DynamicImage, ImageDecoder, RgbaImage};
 use sha2::{Digest, Sha256};
 
 use crate::core::crypto;
@@ -60,13 +60,20 @@ impl EncodedImage {
 /// Returns `None` when the PNG would be larger than `max_bytes`.
 pub fn encode(image: &RgbaImage, max_bytes: usize) -> Result<Option<EncodedImage>> {
     let (width, height) = image.dimensions();
-    let png = to_png(image)?;
+    let mut png = to_png(image, CompressionType::Fast)?;
+    // Slower, so only when it can make the difference between keeping and losing the image.
+    if png.len() > max_bytes && png.len() / 2 <= max_bytes {
+        png = to_png(image, CompressionType::Default)?;
+    }
     if png.len() > max_bytes {
         return Ok(None);
     }
     let thumb = if width > THUMB_WIDTH {
         let thumb_height = u64::from(height) * u64::from(THUMB_WIDTH) / u64::from(width);
-        to_png(&thumbnail(image, THUMB_WIDTH, (thumb_height as u32).max(1)))?
+        to_png(
+            &thumbnail(image, THUMB_WIDTH, (thumb_height as u32).max(1)),
+            CompressionType::Fast,
+        )?
     } else {
         png.clone()
     };
@@ -88,9 +95,10 @@ pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn to_png(image: &RgbaImage) -> Result<Vec<u8>> {
+fn to_png(image: &RgbaImage, compression: CompressionType) -> Result<Vec<u8>> {
     let mut png = Vec::new();
-    image.write_to(&mut Cursor::new(&mut png), ImageFormat::Png)?;
+    let encoder = PngEncoder::new_with_quality(&mut png, compression, FilterType::Adaptive);
+    image.write_with_encoder(encoder)?;
     Ok(png)
 }
 
@@ -258,5 +266,20 @@ mod tests {
         store.sweep(&[b.image_file()].into()).unwrap();
         assert!(store.load(&b.image_file()).is_ok());
         assert!(store.load(&b.thumb_file()).is_err());
+    }
+
+    #[test]
+    fn compresses_harder_before_refusing_an_image() {
+        let mut seed = 1_u32;
+        let image = RgbaImage::from_fn(300, 300, |_, _| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            image::Rgba([(seed >> 28) as u8, (seed >> 24) as u8 & 15, 0, 255])
+        });
+        let quick = encode(&image, usize::MAX).unwrap().unwrap();
+        let limit = quick.byte_size as usize - 1;
+        let kept = encode(&image, limit).unwrap().expect("refused");
+        assert!(kept.byte_size as usize <= limit);
+        assert_eq!(decode_png(&kept.png).unwrap(), image);
+        assert_eq!(kept.hash, quick.hash);
     }
 }

@@ -6,6 +6,7 @@ use regex::Regex;
 use serde_json::json;
 use url::Url;
 
+use crate::core::refiner::color;
 use crate::dto::ContentType;
 
 /// 2000-01-01 up to, but not including, 2100-01-01, in seconds.
@@ -20,7 +21,7 @@ pub struct Classified {
 
 pub fn classify(text: &str, has_html: bool) -> Classified {
     let trimmed = text.trim();
-    let (content_type, metadata) = if is_color(trimmed) {
+    let (content_type, metadata) = if color::parse(trimmed).is_some() {
         (ContentType::Color, json!({}))
     } else if let Some(epoch_ms) = timestamp_ms(trimmed) {
         (ContentType::Timestamp, json!({ "epoch_ms": epoch_ms }))
@@ -41,39 +42,6 @@ pub fn classify(text: &str, has_html: bool) -> Classified {
 
 fn pattern(source: &str) -> Regex {
     Regex::new(source).expect("the pattern is a valid constant")
-}
-
-fn is_color(text: &str) -> bool {
-    static HEX: LazyLock<Regex> =
-        LazyLock::new(|| pattern(r"(?i)^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$"));
-    static RGB: LazyLock<Regex> = LazyLock::new(|| {
-        pattern(
-            r"(?ix)^rgba?\(\s*(\d{1,3})(?:\s*,\s*|\s+)(\d{1,3})(?:\s*,\s*|\s+)(\d{1,3})
-              \s*(?:[,/]\s*(\d*\.?\d+)(%?)\s*)?\)$",
-        )
-    });
-    static HSL: LazyLock<Regex> = LazyLock::new(|| {
-        pattern(
-            r"(?ix)^hsla?\(\s*(\d{1,3}(?:\.\d+)?)(?:deg)?(?:\s*,\s*|\s+)
-              (\d{1,3}(?:\.\d+)?)%(?:\s*,\s*|\s+)(\d{1,3}(?:\.\d+)?)%
-              \s*(?:[,/]\s*(\d*\.?\d+)(%?)\s*)?\)$",
-        )
-    });
-    let in_range = |pattern: &Regex, limits: [f64; 3]| {
-        pattern.captures(text).is_some_and(|c| {
-            let within = |index: usize, limit: f64| {
-                c.get(index)
-                    .is_none_or(|m| m.as_str().parse::<f64>().is_ok_and(|value| value <= limit))
-            };
-            let alpha_limit = if c.get(5).is_some_and(|m| !m.is_empty()) {
-                100.0
-            } else {
-                1.0
-            };
-            (0..3).all(|i| within(i + 1, limits[i])) && within(4, alpha_limit)
-        })
-    };
-    HEX.is_match(text) || in_range(&RGB, [255.0; 3]) || in_range(&HSL, [360.0, 100.0, 100.0])
 }
 
 /// Reads seconds or milliseconds since 1970, for dates from 2000 to 2099.

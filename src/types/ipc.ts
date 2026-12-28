@@ -24,3 +24,26 @@ export interface ClipboardItemDto {
   is_pinned: boolean;
   last_used_at: number;
 }
+
+export interface DiffSegment {
+  kind: "equal" | "delete" | "insert";
+  text: string;
+}
+
+export interface RefineActionDto {
+  id: string;
+  label: string;
+  is_default: boolean;
+}
+
+export interface ItemPreviewDto {
+  id: number;
+  content_type: ContentType;
+  raw_text: string | null;
+  image_path: string | null;
+  default_refined_text: string | null;
+  // Empty when nothing changes and when the text is too large to compare.
+  diff_segments: DiffSegment[];
+  actions: RefineActionDto[];
+  is_sensitive: boolean;
+}

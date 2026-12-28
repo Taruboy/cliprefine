@@ -13,6 +13,8 @@ const MASK: &str = "••••••••";
 const PREVIEW_CHARS: usize = 200;
 /// Shorter values appear by chance all over a text.
 const MIN_REPEATED_CHARS: usize = 4;
+/// Searching for many values at once is only fast while each of them is short.
+const LONG_VALUE_BYTES: usize = 256;
 
 fn pattern(source: &str) -> Regex {
     Regex::new(source).expect("the pattern is a valid constant")
@@ -66,16 +68,30 @@ pub fn find(text: &str, content_type: ContentType) -> Vec<Range<usize>> {
     static USER_INFO: LazyLock<Regex> = LazyLock::new(|| pattern(r"://[^\s/:@]*:([^\s/]+)@"));
 
     let mut found: Vec<Range<usize>> = TOKEN.find_iter(text).map(|m| m.range()).collect();
+    // How far the last bare and the last double-quoted value reach.
+    let (mut bare_end, mut quoted_end) = (0, 0);
     for name in NAME.find_iter(text) {
         let rest = &text[name.end()..];
+        // A value of the same kind inside another ends where that one ends. Reading it again
+        // would take minutes for a long line with thousands of names.
+        let is_hidden = if rest.starts_with(r#"\""#) {
+            name.end() < quoted_end
+        } else {
+            name.end() < bare_end && !rest.starts_with(['"', '\'', '\\'])
+        };
         let mut add = |start: usize, length: usize| {
             found.push(name.end() + start..name.end() + start + length);
         };
-        if let Some(captures) = VALUE.captures(rest) {
+        if !is_hidden && let Some(captures) = VALUE.captures(rest) {
             if let Some(value) = captures.get(1).or(captures.get(2)) {
                 add(value.start(), value.len());
+                if captures.get(1).is_some() {
+                    quoted_end = name.end() + value.end();
+                }
             } else if let Some(value) = captures.get(3) {
-                add(value.start(), query_value_len(value.as_str()));
+                let length = query_value_len(value.as_str());
+                add(value.start(), length);
+                bare_end = name.end() + value.start() + length;
             }
         }
         if let Some(captures) = TYPED_VALUE.captures(rest)
@@ -116,20 +132,25 @@ pub fn find_in_refined(
     secrets: &[Range<usize>],
 ) -> Vec<Range<usize>> {
     let mut found = find(refined, content_type);
-    let values: HashSet<String> = secrets
+    let (long, short): (HashSet<String>, HashSet<String>) = secrets
         .iter()
         .map(|secret| compact(&raw[secret.clone()]).0)
         .filter(|value| value.chars().count() >= MIN_REPEATED_CHARS)
-        .collect();
+        .partition(|value| value.len() > LONG_VALUE_BYTES);
     // Hiding everything is the safe answer in the unlikely case that the search cannot be built.
-    let Ok(search) = AhoCorasick::new(values) else {
-        return merge(vec![0..refined.len()]);
+    let Ok(search) = AhoCorasick::new(short) else {
+        found.push(0..refined.len());
+        return merge(found);
     };
     let (text, positions) = compact(refined);
+    let long = long.iter().flat_map(|value| {
+        text.match_indices(value.as_str())
+            .map(|(at, value)| at..at + value.len())
+    });
+    let short = search.find_overlapping_iter(&text).map(|m| m.range());
     found.extend(
-        search
-            .find_overlapping_iter(&text)
-            .map(|m| positions[m.start()]..positions[m.end() - 1] + 1),
+        long.chain(short)
+            .map(|r| positions[r.start]..positions[r.end - 1] + 1),
     );
     merge(found)
 }
@@ -414,5 +435,33 @@ mod tests {
             &find(raw, ContentType::PlainText),
         );
         assert_eq!(mask("값: hunter2 끝", &found), "값: •••••••• 끝");
+    }
+
+    #[test]
+    fn many_names_on_one_line_are_found_quickly() {
+        let start = std::time::Instant::now();
+        for line in [
+            r#""token":null,"#.repeat(20_000),
+            r#"\"token\":\"abc\","#.repeat(20_000),
+        ] {
+            assert_eq!(find(&line, ContentType::PlainText).len(), 1);
+        }
+        assert!(start.elapsed().as_secs() < 5);
+        // A value that starts inside a hidden one may still reach further.
+        assert_eq!(
+            masked(r#"password=abc;secret="my pass word" end"#),
+            r#"password=••••••••" end"#
+        );
+    }
+
+    #[test]
+    fn one_long_repetitive_secret_is_hidden_quickly() {
+        let start = std::time::Instant::now();
+        let raw = r#"\"password: "#.repeat(10_000);
+        let secrets = find(&raw, ContentType::PlainText);
+        let refined = raw.replace(' ', "\n");
+        let hidden = find_in_refined(&refined, ContentType::PlainText, &raw, &secrets);
+        assert!(!mask(&refined, &hidden).contains("password"));
+        assert!(start.elapsed().as_secs() < 5);
     }
 }

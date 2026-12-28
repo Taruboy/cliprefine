@@ -40,3 +40,25 @@ pub struct ClipboardItemDto {
     pub is_pinned: bool,
     pub last_used_at: i64,
 }
+
+#[derive(Clone, Serialize)]
+pub struct RefineActionDto {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub is_default: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DiffKind {
+    Equal,
+    Delete,
+    Insert,
+}
+
+/// No `Debug`: it could print clipboard contents.
+#[derive(Clone, Serialize)]
+pub struct DiffSegment {
+    pub kind: DiffKind,
+    pub text: String,
+}

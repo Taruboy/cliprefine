@@ -76,7 +76,8 @@ fn is_color(text: &str) -> bool {
     HEX.is_match(text) || in_range(&RGB, [255.0; 3]) || in_range(&HSL, [360.0, 100.0, 100.0])
 }
 
-fn timestamp_ms(text: &str) -> Option<i64> {
+/// Reads seconds or milliseconds since 1970, for dates from 2000 to 2099.
+pub fn timestamp_ms(text: &str) -> Option<i64> {
     if !text.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
@@ -106,17 +107,42 @@ fn is_json(text: &str) -> bool {
     text.starts_with(['{', '[']) && serde_json::from_str::<serde_json::Value>(text).is_ok()
 }
 
-/// Lines that mean something on their own, such as code, tables and lists.
+/// Lines that mean something on their own, such as code, tables, lists and logs.
 pub fn has_line_structure(text: &str) -> bool {
     static LIST_ITEM: LazyLock<Regex> = LazyLock::new(|| pattern(r"^\s*(?:[-*•]|\d+[.)])\s"));
-    text.lines()
-        .filter(|line| !line.trim().is_empty())
-        .any(|line| {
-            line.contains('\t')
-                || line.starts_with("  ")
-                || line.trim_end().ends_with(['{', '}', ';'])
-                || LIST_ITEM.is_match(line)
+    static OPTION: LazyLock<Regex> = LazyLock::new(|| pattern(r"\s--?[A-Za-z]"));
+    // One such line may be chance in a paragraph, so these count only from the second one on.
+    static DATED: LazyLock<Regex> = LazyLock::new(|| {
+        pattern(r"^\s*\[?(?:\d{4}[-./]\d{1,2}[-./]\d{1,2}|\d{1,2}:\d{2})(?:\D|$)")
+    });
+    static SQL: LazyLock<Regex> = LazyLock::new(|| {
+        pattern(
+            r"^\s*(?:SELECT|FROM|WHERE|AND|ORDER BY|GROUP BY|INSERT|UPDATE|DELETE|JOIN|VALUES|SET)\b",
+        )
+    });
+    let lines = || text.lines().filter(|line| !line.trim().is_empty());
+    lines().any(|line| {
+        line.contains('\t')
+            || line.starts_with("  ")
+            || line.trim_end().ends_with(['{', '}', ';'])
+            || LIST_ITEM.is_match(line)
+            || OPTION.is_match(line)
+    }) || continued_lines(text).any(|line| !line.contains(char::is_whitespace))
+        || [&DATED, &SQL].iter().any(|pattern| {
+            lines()
+                .filter(|line| pattern.is_match(line))
+                .nth(1)
+                .is_some()
         })
+}
+
+/// The trimmed lines that have another line right below them.
+fn continued_lines(text: &str) -> impl Iterator<Item = &str> {
+    text.lines()
+        .zip(text.lines().skip(1))
+        .map(|(line, next)| (line.trim(), next.trim()))
+        .filter(|(line, next)| !line.is_empty() && !next.is_empty())
+        .map(|(line, _)| line)
 }
 
 /// A paragraph whose lines were cut to fit a page, as when copying from a PDF.
@@ -124,14 +150,15 @@ pub fn is_wrapped_prose(text: &str) -> bool {
     if has_line_structure(text) {
         return false;
     }
-    let lines: Vec<&str> = text.lines().map(str::trim).collect();
-    let mut lengths: Vec<usize> = lines
-        .windows(2)
-        .filter(|pair| !pair[0].is_empty() && !pair[1].is_empty() && !ends_sentence(pair[0]))
-        .map(|pair| pair[0].chars().count())
-        .collect();
+    let cut = || continued_lines(text).filter(|line| !ends_sentence(line));
+    let mut lengths: Vec<usize> = cut().map(|line| line.chars().count()).collect();
     lengths.sort_unstable();
-    lengths.len() >= 2 && lengths[lengths.len() / 2] >= MIN_WRAPPED_LINE
+    // Page lines are about equally wide. Korean letters take twice the room of Latin ones.
+    let width =
+        |line: &str| -> usize { line.chars().map(|c| 1 + usize::from(!c.is_ascii())).sum() };
+    let widest = cut().map(width).max().unwrap_or(0);
+    let narrowest = cut().map(width).min().unwrap_or(0);
+    lengths.len() >= 2 && lengths[lengths.len() / 2] >= MIN_WRAPPED_LINE && narrowest * 2 >= widest
 }
 
 fn ends_sentence(line: &str) -> bool {
@@ -212,6 +239,31 @@ mod tests {
             "빈 줄로 나뉜 첫 번째 문단의 내용입니다\n\n빈 줄로 나뉜 두 번째 문단의 내용입니다\n\n마지막 문단",
         ] {
             assert_eq!(kind(text), ContentType::PlainText, "{text}");
+        }
+    }
+
+    #[test]
+    fn lines_that_stand_alone_are_not_wrapped_prose() {
+        for text in [
+            "https://example.com/articles/first\nhttps://example.com/articles/second\nhttps://example.com/articles/third",
+            "2026-12-28 10:00:01 INFO server started on 8080\n2026-12-28 10:00:02 INFO client connected\n2026-12-28 10:00:09 WARN client left early",
+            "SELECT id, name, created_at, updated_at\nFROM customers AS c, orders AS o\nWHERE c.id = o.customer_id AND o.paid\nORDER BY created_at",
+            "npm run build -- --mode production\ncargo test --lib -- --nocapture\ngit push --force-with-lease origin main",
+            "src/components/history/List.tsx\nsrc/components/history/Card.tsx\nsrc/components/preview/Diff.tsx",
+            "내년도 예산안을 검토하고 부서별 의견을 정리하는 시간\n점심\n상반기 채용 계획을 확정하고 담당자를 새로 정하는 시간\n산책\n마무리",
+        ] {
+            assert_eq!(kind(text), ContentType::PlainText, "{text}");
+        }
+    }
+
+    #[test]
+    fn wrapped_paragraphs_are_still_found() {
+        for text in [
+            PDF,
+            "The quick brown fox jumps over the lazy dog and then\nruns through the forest until it finally reaches the\nriver where it stops to drink some of the cold water",
+            "이 표준은 2026-12-28 이후에 만든 문서에 적용하며 그 전에\n만든 문서는 담당 부서의 확인을 받은 뒤에 차례대로 바꾸고\n바꾸기 어려운 문서는 따로 목록을 만들어 보관한다",
+        ] {
+            assert_eq!(kind(text), ContentType::RichText, "{text}");
         }
     }
 

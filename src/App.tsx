@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { ClipboardItemDto, ContentType, DiffSegment, ItemPreviewDto } from "./types/ipc";
+import type {
+  ClipboardItemDto,
+  ContentType,
+  DiffSegment,
+  ItemPreviewDto,
+  PasteMode,
+  PasteOutcome,
+} from "./types/ipc";
 
 const TYPE_NAMES: Record<ContentType, string> = {
   plain_text: "텍스트",
@@ -57,35 +64,27 @@ function Preview({ preview }: { preview: ItemPreviewDto }) {
           <p className={box}>{result.slice(0, MAX_SHOWN)}</p>
         </>
       )}
-      {preview.actions.length > 0 && (
-        <p className="text-gray-600">
-          쓸 수 있는 정제: {preview.actions.map(({ label, is_default }) => (is_default ? `${label}(기본)` : label)).join(", ")}
-        </p>
-      )}
     </div>
   );
 }
 
-// A plain list for checking what is captured and refined. M5 replaces it.
+const MODES: { label: string; keys: string; mode: PasteMode }[] = [
+  { label: "원본", keys: "Enter", mode: { type: "Raw" } },
+  { label: "정제", keys: "Shift+Enter", mode: { type: "SmartDefault" } },
+  { label: "텍스트만", keys: "Ctrl+Enter", mode: { type: "PlainText" } },
+  { label: "복사만", keys: "Ctrl+C", mode: { type: "CopyOnly" } },
+];
+
+// A plain list for checking what is captured, refined and pasted. M5 replaces it.
 export default function App() {
   const [items, setItems] = useState<ClipboardItemDto[]>([]);
-  const [error, setError] = useState("");
+  const [chosenId, setChosenId] = useState<number | null>(null);
   const [preview, setPreview] = useState<ItemPreviewDto | null>(null);
-  const previewRequest = useRef(0);
-
-  async function togglePreview(id: number) {
-    const request = ++previewRequest.current;
-    setPreview(null);
-    if (preview?.id === id) return;
-    try {
-      const found = await invoke<ItemPreviewDto>("get_item_preview", { id, reveal: false });
-      if (request !== previewRequest.current) return;
-      setPreview(found);
-      setError("");
-    } catch (e) {
-      if (request === previewRequest.current) setError(String(e));
-    }
-  }
+  const [error, setError] = useState("");
+  const [status, setStatus] = useState("");
+  const isPasting = useRef(false);
+  const chosen = items.find((item) => item.id === chosenId) ?? items[0];
+  const shownPreview = preview?.id === chosen?.id ? preview : null;
 
   useEffect(() => {
     let latest = 0;
@@ -94,48 +93,130 @@ export default function App() {
       try {
         const args = { text: "", filter: "all", limit: 50, offset: 0 };
         const found = await invoke<ClipboardItemDto[]>("query_history", args);
-        if (request !== latest) return;
-        setItems(found);
-        setError("");
+        if (request === latest) setItems(found);
       } catch (e) {
-        if (request === latest) setError(String(e));
+        if (request === latest) setError(`기록을 불러오지 못했습니다. ${e}`);
       }
     }
-    const listening = listen("clipboard:updated", load);
-    // Loading after the listener is ready means no copy can fall in between.
+    function startOver() {
+      setChosenId(null);
+      setError("");
+      setStatus("");
+      window.scrollTo(0, 0);
+      load();
+    }
+    const listening = Promise.all([listen("clipboard:updated", load), listen("popup:shown", startOver)]);
+    // Loading after the listeners are ready means no copy can fall in between.
     listening.then(load, (e) => setError(String(e)));
     return () => {
       latest = -1;
-      listening.then((stop) => stop(), () => {});
+      listening.then((stops) => stops.forEach((stop) => stop()), () => {});
     };
   }, []);
 
+  useEffect(() => {
+    if (chosen === undefined) return;
+    let isCurrent = true;
+    document.getElementById(`item-${chosen.id}`)?.scrollIntoView({ block: "nearest" });
+    invoke<ItemPreviewDto>("get_item_preview", { id: chosen.id, reveal: false }).then(
+      (found) => isCurrent && setPreview(found),
+      (e) => isCurrent && setError(`미리보기를 만들지 못했습니다. ${e}`),
+    );
+    return () => {
+      isCurrent = false;
+    };
+  }, [chosen?.id]);
+
+  async function paste(mode: PasteMode) {
+    if (chosen === undefined || isPasting.current) return;
+    isPasting.current = true;
+    setError("");
+    setStatus("");
+    try {
+      const outcome = await invoke<PasteOutcome>("execute_paste", { id: chosen.id, mode });
+      if (outcome === "copied") setStatus("복사했습니다. 붙여넣을 곳에서 Ctrl+V를 누르세요.");
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      isPasting.current = false;
+    }
+  }
+
+  function move(step: number) {
+    const next = items[items.indexOf(chosen) + step];
+    if (next) setChosenId(next.id);
+  }
+
+  function onKeyDown(event: KeyboardEvent) {
+    const isOnAction = event.target instanceof Element && event.target.closest("[data-actions]") !== null;
+    if (event.key === "ArrowDown") move(1);
+    else if (event.key === "ArrowUp") move(-1);
+    else if (event.key === "Escape") invoke("hide_popup").catch((e) => setError(String(e)));
+    else if (event.key === "Enter" && !isOnAction) {
+      // A held key repeats, but one press pastes once.
+      if (!event.repeat) paste({ type: event.shiftKey ? "SmartDefault" : event.ctrlKey ? "PlainText" : "Raw" });
+    } else if (event.ctrlKey && event.code === "KeyC" && !getSelection()?.toString()) {
+      if (!event.repeat) paste({ type: "CopyOnly" });
+    } else return;
+    event.preventDefault();
+  }
+
+  // Renewed after every render, so that it always sees the current choice.
+  useEffect(() => {
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
+
+  const button = "rounded border border-gray-400 px-2 py-1 hover:bg-gray-100";
   return (
-    <main className="p-6">
-      <h1 className="text-xl font-semibold">ClipRefine</h1>
+    <main className="p-4">
       {error && (
-        <p role="alert" className="mt-4 text-red-700">
-          기록을 불러오지 못했습니다. {error}
+        <p role="alert" className="sticky top-0 mb-2 bg-red-50 p-2 text-red-800">
+          {error}
         </p>
       )}
-      {items.length === 0 && !error && (
-        <p className="mt-4">아직 복사한 내용이 없습니다. 아무 글이나 복사해 보세요.</p>
+      {status && (
+        <p role="status" className="sticky top-0 mb-2 bg-green-50 p-2 text-green-900">
+          {status}
+        </p>
       )}
-      <ul className="mt-4 divide-y divide-gray-200">
+      {items.length === 0 && !error && <p>아직 복사한 내용이 없습니다. 아무 글이나 복사해 보세요.</p>}
+      <ul className="divide-y divide-gray-200">
         {items.map((item) => (
-          <li key={item.id}>
+          <li key={item.id} id={`item-${item.id}`}>
             <button
               type="button"
-              aria-expanded={preview?.id === item.id}
-              onClick={() => togglePreview(item.id)}
-              className="flex w-full gap-4 py-2 text-left"
+              aria-current={item === chosen}
+              onClick={() => setChosenId(item.id)}
+              className={`flex w-full gap-4 p-2 text-left ${item === chosen ? "bg-blue-100" : ""}`}
             >
               <span className="w-14 shrink-0 text-gray-600">{TYPE_NAMES[item.content_type]}</span>
               <span className="min-w-0 grow truncate">{item.preview_snippet}</span>
               {item.has_refinement && <span className="shrink-0 text-green-800">정제 가능</span>}
               <span className="shrink-0 text-gray-600">{item.source_app_name}</span>
             </button>
-            {preview?.id === item.id && <Preview preview={preview} />}
+            {item === chosen && (
+              <div className="p-2">
+                <div data-actions className="mb-2 flex flex-wrap gap-2">
+                  {MODES.map(({ label, keys, mode }) => (
+                    <button key={label} type="button" title={keys} onClick={() => paste(mode)} className={button}>
+                      {label}
+                    </button>
+                  ))}
+                  {shownPreview?.actions.map(({ id, label }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => paste({ type: "Action", action_id: id })}
+                      className={`${button} text-green-900`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {shownPreview && <Preview preview={shownPreview} />}
+              </div>
+            )}
           </li>
         ))}
       </ul>

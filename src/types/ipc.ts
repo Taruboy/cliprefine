@@ -47,3 +47,13 @@ export interface ItemPreviewDto {
   actions: RefineActionDto[];
   is_sensitive: boolean;
 }
+
+export type PasteMode =
+  | { type: "Raw" }
+  | { type: "SmartDefault" }
+  | { type: "PlainText" }
+  | { type: "CopyOnly" }
+  | { type: "Action"; action_id: string };
+
+// "copied" means that the item is on the clipboard but was not pasted.
+export type PasteOutcome = "pasted" | "copied";

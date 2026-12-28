@@ -1,0 +1,75 @@
+//! Commands for pasting an item and closing the popup.
+
+use std::sync::{Arc, TryLockError};
+use std::thread::sleep;
+use std::time::Duration;
+
+use tauri::{AppHandle, Emitter, State};
+use windows::Win32::Foundation::HWND;
+
+use crate::core::clipboard::Clipboard;
+use crate::core::paster::{self, Formats};
+use crate::dto::{PasteMode, PasteOutcome};
+use crate::state::{AppState, now_ms};
+use crate::window::{self, Popup};
+
+/// Other programs that hold the clipboard usually let go sooner.
+const OPEN_PATIENCE: Duration = Duration::from_millis(100);
+/// Gives the target time to put its cursor back. Fixed until the settings screen exists (M6).
+const PASTE_DELAY: Duration = Duration::from_millis(40);
+
+/// The popup stays open when the item is only copied, so that it can say so.
+#[tauri::command(async)]
+pub fn execute_paste(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    popup: State<'_, Popup>,
+    id: i64,
+    mode: PasteMode,
+) -> Result<PasteOutcome, String> {
+    let _pasting = match popup.pasting.try_lock() {
+        Err(TryLockError::WouldBlock) => return Err("이미 붙여넣는 중입니다.".into()),
+        Err(TryLockError::Poisoned(lock)) => lock.into_inner(),
+        Ok(lock) => lock,
+    };
+    let formats = paster::formats(&state, id, &mode)?;
+    copy(&app, &formats)?;
+
+    let used = state.storage().mark_used(id, now_ms());
+    match used {
+        // Fails only while the app is closing.
+        Ok(_) => drop(app.emit("clipboard:updated", id)),
+        Err(e) => eprintln!("a pasted item was not moved to the top: {e}"),
+    }
+
+    let Some(target) = popup.target() else {
+        return Ok(PasteOutcome::Copied);
+    };
+    if matches!(mode, PasteMode::CopyOnly) || !paster::focus(target) {
+        return Ok(PasteOutcome::Copied);
+    }
+    window::hide(&app);
+    sleep(PASTE_DELAY);
+    Ok(if paster::paste_into(target) {
+        PasteOutcome::Pasted
+    } else {
+        PasteOutcome::Copied
+    })
+}
+
+/// The clipboard is closed again when this returns, so the target can read it.
+fn copy(app: &AppHandle, formats: &Formats) -> Result<(), String> {
+    let owner = window::find(app).ok_or("창을 찾을 수 없습니다.")?;
+    let owner = HWND(owner.hwnd().map_err(|e| e.to_string())?.0);
+    let clipboard = Clipboard::open(owner, OPEN_PATIENCE)
+        .ok_or("다른 프로그램이 클립보드를 쓰고 있습니다. 다시 시도해 주세요.")?;
+    clipboard
+        .replace(formats)
+        .map_err(|e| format!("클립보드에 쓰지 못했습니다. {e}"))
+}
+
+#[tauri::command]
+pub fn hide_popup(app: AppHandle) -> Result<(), String> {
+    window::dismiss(&app);
+    Ok(())
+}

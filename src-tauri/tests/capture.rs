@@ -10,6 +10,7 @@ use std::thread;
 use std::time::Duration;
 
 use cliprefine_lib::core::clipboard::{Clipboard, OWN_ITEM, named_format};
+use cliprefine_lib::core::paster;
 use cliprefine_lib::core::watcher::Watcher;
 use cliprefine_lib::dto::{ContentType, Filter};
 use cliprefine_lib::state::{AppState, now_ms};
@@ -282,6 +283,8 @@ fn watches_an_isolated_clipboard() {
     board.replace(&[(own, vec![1]), text("직접 씀")]).unwrap();
     assert_eq!(board.read(own, 16).unwrap()[0], 1);
     drop(board);
+    // No window is active here, so nothing may be typed.
+    assert!(!paster::paste_into(window) && !paster::focus(window));
     // The next program to copy would otherwise wait for this window to answer.
     // SAFETY: the window belongs to this thread.
     unsafe { DestroyWindow(window) }.unwrap();

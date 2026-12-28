@@ -93,6 +93,8 @@ pub fn run() {
         .on_window_event(window::on_event)
         .invoke_handler(tauri::generate_handler![
             commands::history::query_history,
+            commands::paste::execute_paste,
+            commands::paste::hide_popup,
             commands::refine::get_item_preview,
         ])
         .setup(|app| {

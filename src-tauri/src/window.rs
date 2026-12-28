@@ -21,6 +21,8 @@ const HEIGHT: f64 = 460.0;
 #[derive(Default)]
 pub struct Popup {
     target: Mutex<Option<isize>>,
+    /// Held while an item is being pasted, so that a second press cannot paste it twice.
+    pub pasting: Mutex<()>,
 }
 
 impl Popup {

@@ -1,4 +1,16 @@
-//! Puts a stored item into the form that gets pasted.
+//! Puts a stored item into the form that gets pasted, and pastes it into another window.
+
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT,
+    KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput,
+    VIRTUAL_KEY, VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_RCONTROL, VK_RETURN,
+    VK_RMENU, VK_RSHIFT, VK_RWIN, VK_V,
+};
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
 
 use crate::core::clipboard::{CF_DIB, CF_UNICODETEXT, OWN_ITEM, named_format};
 use crate::core::images;
@@ -62,6 +74,100 @@ fn image_formats(state: &AppState, file: &str) -> Option<Formats> {
     let png = state.images.load(file).ok()?;
     let dib = images::to_dib(&images::decode_png(&png)?).ok()?;
     Some(vec![(named_format("PNG"), png), (CF_DIB, dib)])
+}
+
+/// Makes `target` the active window. Returns whether it is.
+pub fn focus(target: HWND) -> bool {
+    // A held Enter repeats, and in a chat window that would send the message.
+    if !wait_until(Duration::from_secs(1), || !is_down(VK_RETURN)) {
+        return false;
+    }
+    // SAFETY: no pointers are involved, and a closed window only makes the call fail.
+    let _ = unsafe { SetForegroundWindow(target) };
+    wait_until(Duration::from_millis(300), || is_active(target))
+}
+
+/// Presses Ctrl+V, but only while `target` is active: anything else could receive a secret.
+/// Windows does not tell when a program with higher rights ignores the keys.
+pub fn paste_into(target: HWND) -> bool {
+    if !is_active(target) {
+        return false;
+    }
+    let inputs: Vec<INPUT> = paste_keys(is_down)
+        .into_iter()
+        .map(|(key, up)| key_event(key, up))
+        .collect();
+    // SAFETY: the size is that of one element.
+    let sent = unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) };
+    sent as usize == inputs.len()
+}
+
+fn is_active(window: HWND) -> bool {
+    // SAFETY: no pointers are involved.
+    unsafe { GetForegroundWindow() == window }
+}
+
+fn is_down(key: VIRTUAL_KEY) -> bool {
+    // SAFETY: no pointers are involved. The highest bit tells whether the key is down.
+    unsafe { GetAsyncKeyState(i32::from(key.0)) < 0 }
+}
+
+/// Keys to press, or to release when the second value is true. Modifiers that are still held
+/// from choosing the item would turn Ctrl+V into another shortcut.
+fn paste_keys(is_down: impl Fn(VIRTUAL_KEY) -> bool) -> Vec<(VIRTUAL_KEY, bool)> {
+    let modifiers = [
+        VK_LSHIFT,
+        VK_RSHIFT,
+        VK_LCONTROL,
+        VK_RCONTROL,
+        VK_LMENU,
+        VK_RMENU,
+        VK_LWIN,
+        VK_RWIN,
+    ];
+    let held = modifiers.into_iter().filter(|key| is_down(*key));
+    let mut keys: Vec<_> = held.map(|key| (key, true)).collect();
+    keys.extend([
+        (VK_CONTROL, false),
+        (VK_V, false),
+        (VK_V, true),
+        (VK_CONTROL, true),
+    ]);
+    keys
+}
+
+fn key_event(key: VIRTUAL_KEY, up: bool) -> INPUT {
+    let mut flags = KEYBD_EVENT_FLAGS(0);
+    if up {
+        flags |= KEYEVENTF_KEYUP;
+    }
+    if [VK_RCONTROL, VK_RMENU, VK_LWIN, VK_RWIN].contains(&key) {
+        flags |= KEYEVENTF_EXTENDEDKEY;
+    }
+    // SAFETY: no pointers are involved.
+    let scan = unsafe { MapVirtualKeyW(u32::from(key.0), MAPVK_VK_TO_VSC) };
+    INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: key,
+                wScan: scan as u16,
+                dwFlags: flags,
+                ..Default::default()
+            },
+        },
+    }
+}
+
+fn wait_until(limit: Duration, done: impl Fn() -> bool) -> bool {
+    let start = Instant::now();
+    while !done() {
+        if start.elapsed() >= limit {
+            return false;
+        }
+        sleep(Duration::from_millis(5));
+    }
+    true
 }
 
 #[cfg(test)]
@@ -219,6 +325,28 @@ mod tests {
             assert_eq!(dib.get_pixel(1, 0).0, [255, 255, 255, 255]);
         }
         assert!(formats(&s, id, &action("text_upper")).is_err());
+    }
+
+    #[test]
+    fn held_modifiers_are_released_before_pasting() {
+        let paste = [
+            (VK_CONTROL, false),
+            (VK_V, false),
+            (VK_V, true),
+            (VK_CONTROL, true),
+        ];
+        assert_eq!(paste_keys(|_| false), paste);
+        let keys = paste_keys(|key| key == VK_RSHIFT || key == VK_LMENU);
+        assert_eq!(keys[..2], [(VK_RSHIFT, true), (VK_LMENU, true)]);
+        assert_eq!(keys[2..], paste);
+    }
+
+    #[test]
+    fn waiting_ends_when_done_or_out_of_time() {
+        assert!(wait_until(Duration::ZERO, || true));
+        let start = Instant::now();
+        assert!(!wait_until(Duration::from_millis(30), || false));
+        assert!(start.elapsed() >= Duration::from_millis(30));
     }
 
     #[test]

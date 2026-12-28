@@ -1,0 +1,41 @@
+//! Types shared with the frontend.
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContentType {
+    PlainText,
+    RichText,
+    Url,
+    CodeJson,
+    Color,
+    Timestamp,
+    Image,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Filter {
+    All,
+    Url,
+    CodeJson,
+    Color,
+    Image,
+    Pinned,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ClipboardItemDto {
+    pub id: i64,
+    pub content_type: ContentType,
+    pub preview_snippet: String,
+    pub thumb_path: Option<String>,
+    pub metadata_json: String,
+    pub has_refinement: bool,
+    pub is_sensitive: bool,
+    pub source_app_name: Option<String>,
+    pub source_app_exe: Option<String>,
+    pub is_pinned: bool,
+    pub last_used_at: i64,
+}

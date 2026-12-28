@@ -1,4 +1,5 @@
 pub mod core;
+pub mod dto;
 
 use std::path::PathBuf;
 use std::sync::Mutex;

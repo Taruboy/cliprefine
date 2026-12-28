@@ -5,9 +5,11 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use rusqlite::{Connection, ErrorCode, TransactionBehavior};
+use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSql, ToSqlOutput, ValueRef};
+use rusqlite::{Connection, ErrorCode, OptionalExtension, Row, TransactionBehavior, named_params};
 
 use crate::core::crypto;
+use crate::dto::{ClipboardItemDto, ContentType, Filter};
 
 const DB_FILE: &str = "cliprefine.db";
 const KEY_FILE: &str = "key.bin";
@@ -50,6 +52,34 @@ pub struct Opened {
     pub locked_dir: Option<PathBuf>,
 }
 
+/// A captured clipboard entry, before the database assigns its id and usage data.
+#[derive(Debug, Clone)]
+pub struct NewItem {
+    pub content_hash: String,
+    pub content_type: ContentType,
+    pub raw_text: Option<String>,
+    pub html_text: Option<String>,
+    pub image_path: Option<String>,
+    pub thumb_path: Option<String>,
+    pub preview_snippet: String,
+    pub metadata_json: String,
+    pub has_refinement: bool,
+    pub is_sensitive: bool,
+    pub byte_size: i64,
+    pub source_app_name: Option<String>,
+    pub source_app_exe: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct StoredItem {
+    pub id: i64,
+    pub item: NewItem,
+    pub is_pinned: bool,
+    pub use_count: i64,
+    pub created_at: i64,
+    pub last_used_at: i64,
+}
+
 impl Storage {
     /// Opens the history in `dir`. A history that cannot be decrypted is moved aside, never deleted.
     pub fn open(dir: &Path) -> Result<Opened> {
@@ -67,6 +97,187 @@ impl Storage {
             locked_dir: Some(locked_dir),
         })
     }
+
+    /// Saves an item, or moves the one with the same hash back to the top. Returns its id.
+    pub fn upsert(&self, item: &NewItem, now: i64) -> Result<i64> {
+        Ok(self.conn.query_row(
+            "INSERT INTO clipboard_items (
+                 content_hash, content_type, raw_text, html_text, image_path, thumb_path,
+                 preview_snippet, metadata_json, has_refinement, is_sensitive, byte_size,
+                 source_app_name, source_app_exe, created_at, last_used_at
+             ) VALUES (
+                 :content_hash, :content_type, :raw_text, :html_text, :image_path, :thumb_path,
+                 :preview_snippet, :metadata_json, :has_refinement, :is_sensitive, :byte_size,
+                 :source_app_name, :source_app_exe, :now, :now
+             )
+             ON CONFLICT (content_hash) DO UPDATE SET
+                 last_used_at = excluded.last_used_at,
+                 use_count = use_count + 1,
+                 html_text = COALESCE(excluded.html_text, html_text)
+             RETURNING id",
+            named_params! {
+                ":content_hash": item.content_hash,
+                ":content_type": item.content_type,
+                ":raw_text": item.raw_text,
+                ":html_text": item.html_text,
+                ":image_path": item.image_path,
+                ":thumb_path": item.thumb_path,
+                ":preview_snippet": item.preview_snippet,
+                ":metadata_json": item.metadata_json,
+                ":has_refinement": item.has_refinement,
+                ":is_sensitive": item.is_sensitive,
+                ":byte_size": item.byte_size,
+                ":source_app_name": item.source_app_name,
+                ":source_app_exe": item.source_app_exe,
+                ":now": now,
+            },
+            |row| row.get(0),
+        )?)
+    }
+
+    pub fn get(&self, id: i64) -> Result<Option<StoredItem>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT * FROM clipboard_items WHERE id = ?1",
+                [id],
+                stored_item,
+            )
+            .optional()?)
+    }
+
+    /// Lists items with pinned ones first, then the most recent. `text` is matched literally.
+    pub fn query(
+        &self,
+        text: &str,
+        filter: Filter,
+        limit: u32,
+        offset: u32,
+    ) -> Result<Vec<ClipboardItemDto>> {
+        let filter = match filter {
+            Filter::All => "1",
+            Filter::Url => "content_type = 'url'",
+            Filter::CodeJson => "content_type = 'code_json'",
+            Filter::Color => "content_type = 'color'",
+            Filter::Image => "content_type = 'image'",
+            Filter::Pinned => "is_pinned = 1",
+        };
+        let text = text.trim();
+        // The trigram index cannot find anything shorter than three characters.
+        let (search, pattern) = match text.chars().count() {
+            0 => (":pattern = ''", String::new()),
+            1..=2 => (
+                r"(raw_text LIKE :pattern ESCAPE '\' OR source_app_name LIKE :pattern ESCAPE '\')",
+                format!("%{}%", escape_like(text)),
+            ),
+            _ => (
+                "id IN (SELECT rowid FROM clipboard_fts WHERE clipboard_fts MATCH :pattern)",
+                format!("\"{}\"", text.replace('"', "\"\"")),
+            ),
+        };
+        let mut statement = self.conn.prepare_cached(&format!(
+            "SELECT id, content_type, preview_snippet, thumb_path, metadata_json, has_refinement,
+                    is_sensitive, source_app_name, source_app_exe, is_pinned, last_used_at
+             FROM clipboard_items WHERE {filter} AND {search}
+             ORDER BY is_pinned DESC, last_used_at DESC, id DESC
+             LIMIT :limit OFFSET :offset"
+        ))?;
+        let items = statement.query_map(
+            named_params! { ":pattern": pattern, ":limit": limit, ":offset": offset },
+            list_item,
+        )?;
+        Ok(items.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Returns the new pin state, or `None` when the item no longer exists.
+    pub fn toggle_pin(&self, id: i64) -> Result<Option<bool>> {
+        Ok(self
+            .conn
+            .query_row(
+                "UPDATE clipboard_items SET is_pinned = 1 - is_pinned WHERE id = ?1
+                 RETURNING is_pinned",
+                [id],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+}
+
+impl ToSql for ContentType {
+    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
+        Ok(match self {
+            Self::PlainText => "plain_text",
+            Self::RichText => "rich_text",
+            Self::Url => "url",
+            Self::CodeJson => "code_json",
+            Self::Color => "color",
+            Self::Timestamp => "timestamp",
+            Self::Image => "image",
+        }
+        .into())
+    }
+}
+
+impl FromSql for ContentType {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        Ok(match value.as_str()? {
+            "plain_text" => Self::PlainText,
+            "rich_text" => Self::RichText,
+            "url" => Self::Url,
+            "code_json" => Self::CodeJson,
+            "color" => Self::Color,
+            "timestamp" => Self::Timestamp,
+            "image" => Self::Image,
+            _ => return Err(FromSqlError::InvalidType),
+        })
+    }
+}
+
+fn stored_item(row: &Row) -> rusqlite::Result<StoredItem> {
+    Ok(StoredItem {
+        id: row.get("id")?,
+        item: NewItem {
+            content_hash: row.get("content_hash")?,
+            content_type: row.get("content_type")?,
+            raw_text: row.get("raw_text")?,
+            html_text: row.get("html_text")?,
+            image_path: row.get("image_path")?,
+            thumb_path: row.get("thumb_path")?,
+            preview_snippet: row.get("preview_snippet")?,
+            metadata_json: row.get("metadata_json")?,
+            has_refinement: row.get("has_refinement")?,
+            is_sensitive: row.get("is_sensitive")?,
+            byte_size: row.get("byte_size")?,
+            source_app_name: row.get("source_app_name")?,
+            source_app_exe: row.get("source_app_exe")?,
+        },
+        is_pinned: row.get("is_pinned")?,
+        use_count: row.get("use_count")?,
+        created_at: row.get("created_at")?,
+        last_used_at: row.get("last_used_at")?,
+    })
+}
+
+fn list_item(row: &Row) -> rusqlite::Result<ClipboardItemDto> {
+    Ok(ClipboardItemDto {
+        id: row.get("id")?,
+        content_type: row.get("content_type")?,
+        preview_snippet: row.get("preview_snippet")?,
+        thumb_path: row.get("thumb_path")?,
+        metadata_json: row.get("metadata_json")?,
+        has_refinement: row.get("has_refinement")?,
+        is_sensitive: row.get("is_sensitive")?,
+        source_app_name: row.get("source_app_name")?,
+        source_app_exe: row.get("source_app_exe")?,
+        is_pinned: row.get("is_pinned")?,
+        last_used_at: row.get("last_used_at")?,
+    })
+}
+
+fn escape_like(text: &str) -> String {
+    text.replace('\\', r"\\")
+        .replace('%', r"\%")
+        .replace('_', r"\_")
 }
 
 /// `None` means the history exists but cannot be decrypted. Other failures, such as a locked
@@ -249,5 +460,171 @@ mod tests {
             Err(StorageError::UnsupportedSchema(99))
         ));
         assert!(dir.path().join("cliprefine.db").exists());
+    }
+
+    fn open() -> (tempfile::TempDir, Storage) {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = Storage::open(dir.path()).unwrap().storage;
+        (dir, storage)
+    }
+
+    fn text(hash: &str, raw: &str) -> NewItem {
+        NewItem {
+            content_hash: hash.into(),
+            content_type: ContentType::PlainText,
+            raw_text: Some(raw.into()),
+            html_text: None,
+            image_path: None,
+            thumb_path: None,
+            preview_snippet: raw.into(),
+            metadata_json: "{}".into(),
+            has_refinement: false,
+            is_sensitive: false,
+            byte_size: raw.len() as i64,
+            source_app_name: Some("Notepad".into()),
+            source_app_exe: None,
+        }
+    }
+
+    fn found(s: &Storage, q: &str) -> Vec<i64> {
+        s.query(q, Filter::All, 50, 0)
+            .unwrap()
+            .iter()
+            .map(|i| i.id)
+            .collect()
+    }
+
+    #[test]
+    fn every_content_type_is_stored_under_its_ipc_name() {
+        use ContentType::*;
+        let (_d, s) = open();
+        for (kind, name) in [
+            (PlainText, "plain_text"),
+            (RichText, "rich_text"),
+            (Url, "url"),
+            (CodeJson, "code_json"),
+            (Color, "color"),
+            (Timestamp, "timestamp"),
+            (Image, "image"),
+        ] {
+            let mut item = text(name, "본문");
+            item.content_type = kind;
+            let id = s.upsert(&item, 1).unwrap();
+            assert_eq!(s.get(id).unwrap().unwrap().item.content_type, kind);
+            let stored: String = s
+                .conn
+                .query_row(
+                    "SELECT content_type FROM clipboard_items WHERE id = ?1",
+                    [id],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(stored, name);
+            assert_eq!(serde_json::to_value(kind).unwrap(), name);
+        }
+    }
+
+    #[test]
+    fn duplicate_hash_updates_the_existing_pinned_item() {
+        let (_d, s) = open();
+        let id = s.upsert(&text("h", "본문"), 1_000).unwrap();
+        assert_eq!(s.toggle_pin(id).unwrap(), Some(true));
+        assert_eq!(s.upsert(&text("h", "본문"), 2_000).unwrap(), id);
+        let got = s.get(id).unwrap().unwrap();
+        assert_eq!(
+            (
+                got.created_at,
+                got.last_used_at,
+                got.use_count,
+                got.is_pinned
+            ),
+            (1_000, 2_000, 2, true)
+        );
+        assert_eq!(found(&s, "").len(), 1);
+    }
+
+    #[test]
+    fn recopy_never_loses_html() {
+        let (_d, s) = open();
+        let mut html = text("h", "본문");
+        html.html_text = Some("<b>본문</b>".into());
+        let id = s.upsert(&text("h", "본문"), 1).unwrap();
+        s.upsert(&html, 2).unwrap();
+        s.upsert(&text("h", "본문"), 3).unwrap();
+        assert_eq!(
+            s.get(id).unwrap().unwrap().item.html_text.as_deref(),
+            Some("<b>본문</b>")
+        );
+    }
+
+    #[test]
+    fn searches_korean_with_two_and_three_letters() {
+        let (_d, s) = open();
+        let id = s.upsert(&text("a", "스마트 클립보드 정제기"), 1).unwrap();
+        s.upsert(&text("b", "다른 내용"), 2).unwrap();
+        for q in ["정제", "클립보", "보드 정", "  정제  "] {
+            assert_eq!(found(&s, q), [id], "{q}");
+        }
+        assert_eq!(found(&s, "없는말").len(), 0);
+        assert_eq!(found(&s, "notepad").len(), 2);
+    }
+
+    #[test]
+    fn search_treats_symbols_literally() {
+        let (_d, s) = open();
+        let id = s
+            .upsert(&text("a", r#"100% a_b "인용" C:\tmp x*y"#), 1)
+            .unwrap();
+        s.upsert(&text("b", "100 axb 인용 Ctmp xzy"), 2).unwrap();
+        for q in [
+            "0%",
+            "_b",
+            r#"""#,
+            r"\",
+            "*y",
+            "100%",
+            "a_b",
+            r#""인용""#,
+            r"C:\tmp",
+            "x*y",
+        ] {
+            assert_eq!(found(&s, q), [id], "{q}");
+        }
+    }
+
+    #[test]
+    fn orders_pinned_first_then_recent_and_filters() {
+        let (_d, s) = open();
+        let a = s.upsert(&text("a", "가"), 1).unwrap();
+        let mut url = text("b", "https://a.com");
+        url.content_type = ContentType::Url;
+        let b = s.upsert(&url, 2).unwrap();
+        let c = s.upsert(&text("c", "다"), 3).unwrap();
+        s.toggle_pin(a).unwrap();
+        assert_eq!(found(&s, ""), [a, c, b]);
+        let ids = |f| {
+            s.query("", f, 50, 0)
+                .unwrap()
+                .iter()
+                .map(|i| i.id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(Filter::Url), [b]);
+        assert_eq!(ids(Filter::Pinned), [a]);
+        assert_eq!(s.query("", Filter::All, 1, 1).unwrap()[0].id, c);
+    }
+
+    #[test]
+    fn stored_text_never_appears_on_disk() {
+        let (d, s) = open();
+        let mut i = text("a", "PLAINTEXTMARKER");
+        i.html_text = Some("<p>PLAINTEXTMARKER</p>".into());
+        i.preview_snippet = "PLAINTEXTMARKER".into();
+        s.upsert(&i, 1).unwrap();
+        for f in ["cliprefine.db", "cliprefine.db-wal"] {
+            let bytes = std::fs::read(d.path().join(f)).unwrap();
+            assert!(!bytes.is_empty(), "{f}");
+            assert!(!bytes.windows(15).any(|w| w == b"PLAINTEXTMARKER"), "{f}");
+        }
     }
 }

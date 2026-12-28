@@ -315,6 +315,7 @@ name = "cliprefine"
 version = "0.1.0"
 dependencies = [
  "getrandom 0.4.4",
+ "regex",
  "rusqlite",
  "serde",
  "serde_json",
@@ -322,6 +323,7 @@ dependencies = [
  "tauri-build",
  "tempfile",
  "thiserror 2.0.27",
+ "url",
  "windows 0.58.0",
 ]
 

@@ -30,17 +30,25 @@ rusqlite = { version = "0.32", features = ["bundled-sqlcipher-vendored-openssl"]
 windows = { version = "0.58", features = [
   "Win32_Foundation",
   "Win32_Security_Cryptography",
+  "Win32_System_DataExchange",
+  "Win32_System_Memory",
+  "Win32_System_Threading",
   "Win32_UI_WindowsAndMessaging",
 ] }
 
 [dev-dependencies]
 tempfile = "3"
+windows = { version = "0.58", features = [
+  "Win32_Graphics_Gdi",
+  "Win32_Security",
+  "Win32_System_StationsAndDesktops",
+] }
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
+# Panics must unwind: one bad clipboard item must not end the app.
 [profile.release]
 codegen-units = 1
 lto = true
 opt-level = 3
-panic = "abort"
 strip = true

@@ -21,12 +21,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{PWSTR, Result, w};
 
 use crate::core::capture::{self, Snapshot};
-use crate::core::clipboard::{Clipboard, OWN_ITEM, named_format};
+use crate::core::clipboard::{CF_DIB, CF_UNICODETEXT, Clipboard, OWN_ITEM, named_format};
 use crate::core::{images, security};
 use crate::state::{AppState, now_ms};
 
-const CF_DIB: u32 = 8;
-const CF_UNICODETEXT: u32 = 13;
 const WM_STOP: u32 = WM_APP;
 /// Windows announces each change once, so giving up loses the copy. Only this thread waits.
 const OPEN_PATIENCE: Duration = Duration::from_secs(2);

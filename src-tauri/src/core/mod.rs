@@ -4,6 +4,7 @@ pub mod clipboard;
 pub mod crypto;
 pub mod derive;
 pub mod images;
+pub mod paster;
 pub mod preview;
 pub mod refiner;
 pub mod security;

@@ -63,6 +63,28 @@ pub struct DiffSegment {
     pub text: String,
 }
 
+#[derive(Clone, Deserialize)]
+#[serde(tag = "type")]
+pub enum PasteMode {
+    /// The original with its formatting.
+    Raw,
+    /// The default refinement, always without formatting.
+    SmartDefault,
+    PlainText,
+    /// Like `Raw`, but stays on the clipboard.
+    CopyOnly,
+    Action {
+        action_id: String,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PasteOutcome {
+    Pasted,
+    Copied,
+}
+
 /// No `Debug`: it could print clipboard contents.
 #[derive(Clone, Serialize)]
 pub struct ItemPreviewDto {

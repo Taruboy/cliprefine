@@ -13,6 +13,8 @@ use windows::Win32::System::Memory::{
 };
 use windows::core::{Error, HSTRING, Result};
 
+pub const CF_DIB: u32 = 8;
+pub const CF_UNICODETEXT: u32 = 13;
 /// Marks what this app put on the clipboard, so that the watcher does not save it again.
 pub const OWN_ITEM: &str = "ClipRefine Item";
 

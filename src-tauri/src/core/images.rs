@@ -5,10 +5,10 @@ use std::fs::{self, File};
 use std::io::{Cursor, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
-use image::codecs::bmp::BmpDecoder;
+use image::codecs::bmp::{BmpDecoder, BmpEncoder};
 use image::codecs::png::{CompressionType, FilterType, PngDecoder, PngEncoder};
 use image::imageops::thumbnail;
-use image::{DynamicImage, ImageDecoder, RgbaImage};
+use image::{DynamicImage, ImageDecoder, Rgb, RgbImage, RgbaImage};
 use sha2::{Digest, Sha256};
 
 use crate::core::crypto;
@@ -23,6 +23,19 @@ type Result<T> = std::result::Result<T, StorageError>;
 /// Decodes `CF_DIB` data, which is a BMP file without its file header.
 pub fn decode_dib(data: &[u8]) -> Option<RgbaImage> {
     decode(BmpDecoder::new_without_file_header(Cursor::new(data)).ok()?)
+}
+
+/// Encodes `CF_DIB` data. It has no transparency, so transparent parts become white.
+pub fn to_dib(image: &RgbaImage) -> Result<Vec<u8>> {
+    const FILE_HEADER: usize = 14;
+    let (width, height) = image.dimensions();
+    let opaque = RgbImage::from_fn(width, height, |x, y| {
+        let [r, g, b, alpha] = image.get_pixel(x, y).0.map(u32::from);
+        Rgb([r, g, b].map(|c| ((c * alpha + 255 * (255 - alpha)) / 255) as u8))
+    });
+    let mut bmp = Vec::new();
+    opaque.write_with_encoder(BmpEncoder::new(&mut bmp))?;
+    Ok(bmp.split_off(FILE_HEADER))
 }
 
 pub fn decode_png(data: &[u8]) -> Option<RgbaImage> {

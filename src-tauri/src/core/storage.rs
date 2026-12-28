@@ -277,6 +277,15 @@ impl Storage {
         Ok(items.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Moves an item back to the top after it was pasted. Returns whether it still exists.
+    pub fn mark_used(&self, id: i64, now: i64) -> Result<bool> {
+        let changed = self.conn.execute(
+            "UPDATE clipboard_items SET last_used_at = ?2, use_count = use_count + 1 WHERE id = ?1",
+            (id, now),
+        )?;
+        Ok(changed > 0)
+    }
+
     /// Returns the new pin state, or `None` when the item no longer exists.
     pub fn toggle_pin(&self, id: i64) -> Result<Option<bool>> {
         self.write_returning(
@@ -730,6 +739,17 @@ mod tests {
             (1_000, 2_000, 2, true)
         );
         assert_eq!(found(&s, "").len(), 1);
+    }
+
+    #[test]
+    fn a_used_item_moves_to_the_top() {
+        let (_d, s) = open();
+        let first = s.upsert(&text("a", "가"), 1).unwrap();
+        let second = s.upsert(&text("b", "나"), 2).unwrap();
+        assert!(s.mark_used(first, 3).unwrap());
+        assert_eq!(found(&s, ""), [first, second]);
+        assert_eq!(s.get(first).unwrap().unwrap().use_count, 2);
+        assert!(!s.mark_used(999, 4).unwrap());
     }
 
     #[test]

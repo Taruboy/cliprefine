@@ -3,13 +3,18 @@
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{HGLOBAL, HWND};
+use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND};
 use windows::Win32::System::DataExchange::{
-    CloseClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
-    RegisterClipboardFormatW,
+    CloseClipboard, EmptyClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
+    RegisterClipboardFormatW, SetClipboardData,
 };
-use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
-use windows::core::HSTRING;
+use windows::Win32::System::Memory::{
+    GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
+};
+use windows::core::{Error, HSTRING, Result};
+
+/// Marks what this app put on the clipboard, so that the watcher does not save it again.
+pub const OWN_ITEM: &str = "ClipRefine Item";
 
 const OPEN_RETRY: Duration = Duration::from_millis(20);
 
@@ -56,6 +61,50 @@ impl Clipboard {
             let _ = GlobalUnlock(memory);
             Some(copy)
         }
+    }
+
+    /// Replaces everything on the clipboard. Nothing is removed before all of it is ready.
+    pub fn replace(&self, formats: &[(u32, Vec<u8>)]) -> Result<()> {
+        let blocks = formats
+            .iter()
+            .map(|(format, data)| Ok((*format, Block::new(data)?)))
+            .collect::<Result<Vec<_>>>()?;
+        // SAFETY: the clipboard is open.
+        unsafe { EmptyClipboard() }?;
+        for (format, block) in blocks {
+            // SAFETY: the clipboard is open, and the block is filled and unlocked.
+            unsafe { SetClipboardData(format, HANDLE(block.0.0)) }?;
+            // It belongs to Windows now.
+            std::mem::forget(block);
+        }
+        Ok(())
+    }
+}
+
+/// Memory that can be handed over to the clipboard.
+struct Block(HGLOBAL);
+
+impl Block {
+    fn new(data: &[u8]) -> Result<Self> {
+        // SAFETY: the block is as large as the data, and it is locked while it is filled.
+        unsafe {
+            let block = Self(GlobalAlloc(GMEM_MOVEABLE, data.len())?);
+            let target = GlobalLock(block.0).cast::<u8>();
+            if target.is_null() {
+                return Err(Error::from_win32());
+            }
+            std::ptr::copy_nonoverlapping(data.as_ptr(), target, data.len());
+            // Reports an "error" when the lock count reaches zero, which is the normal case.
+            let _ = GlobalUnlock(block.0);
+            Ok(block)
+        }
+    }
+}
+
+impl Drop for Block {
+    fn drop(&mut self) {
+        // SAFETY: the block was never handed over, so nothing else frees it.
+        let _ = unsafe { GlobalFree(self.0) };
     }
 }
 

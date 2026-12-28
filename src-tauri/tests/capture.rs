@@ -3,11 +3,13 @@
 //! The clipboard belongs to a window station, so moving this process to a new one keeps the user's
 //! clipboard out of reach. Child processes would start on the user's station: never spawn any.
 
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, mpsc};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
+use cliprefine_lib::core::clipboard::{Clipboard, OWN_ITEM, named_format};
 use cliprefine_lib::core::watcher::Watcher;
 use cliprefine_lib::dto::{ContentType, Filter};
 use cliprefine_lib::state::{AppState, now_ms};
@@ -56,31 +58,22 @@ impl Isolated {
         thread::spawn(move || {
             // SAFETY: the window is created, used and destroyed on this thread.
             unsafe {
-                let class = w!("STATIC");
-                let (style, extended) = (WINDOW_STYLE(0), WINDOW_EX_STYLE(0));
-                let owner = CreateWindowExW(
-                    extended,
-                    class,
-                    None,
-                    style,
-                    0,
-                    0,
-                    0,
-                    0,
-                    HWND_MESSAGE,
-                    None,
-                    None,
-                    None,
-                )
-                .unwrap();
-                for (formats, hold) in jobs {
-                    write(owner, formats);
-                    if !hold.is_zero() {
-                        open(owner);
-                        thread::sleep(hold);
-                        CloseClipboard().unwrap();
+                let owner = message_window();
+                loop {
+                    match jobs.recv_timeout(Duration::from_millis(5)) {
+                        Ok((formats, hold)) => {
+                            write(owner, formats);
+                            if !hold.is_zero() {
+                                open(owner);
+                                thread::sleep(hold);
+                                CloseClipboard().unwrap();
+                            }
+                            finished.send(()).unwrap();
+                        }
+                        Err(RecvTimeoutError::Timeout) => {}
+                        Err(RecvTimeoutError::Disconnected) => break,
                     }
-                    finished.send(()).unwrap();
+                    // Whoever copies next waits for the previous owner to answer.
                     let mut message = MSG::default();
                     while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
                         DispatchMessageW(&message);
@@ -112,6 +105,29 @@ fn station_name() -> String {
     }
     let text = String::from_utf16_lossy(&name);
     text.trim_end_matches('\0').to_string()
+}
+
+fn message_window() -> HWND {
+    let (style, extended) = (WINDOW_STYLE(0), WINDOW_EX_STYLE(0));
+    let class = w!("STATIC");
+    // SAFETY: the class name is a static string.
+    unsafe {
+        CreateWindowExW(
+            extended,
+            class,
+            None,
+            style,
+            0,
+            0,
+            0,
+            0,
+            HWND_MESSAGE,
+            None,
+            None,
+            None,
+        )
+    }
+    .unwrap()
 }
 
 /// The watcher may be reading the previous contents.
@@ -258,6 +274,22 @@ fn watches_an_isolated_clipboard() {
             .len(),
         0
     );
+    // What ClipRefine writes itself is not a new copy.
+    assert_ne!(station_name(), "WinSta0", "this is the user's clipboard");
+    let window = message_window();
+    let own = named_format(OWN_ITEM);
+    let board = Clipboard::open(window, Duration::from_secs(1)).unwrap();
+    board.replace(&[(own, vec![1]), text("직접 씀")]).unwrap();
+    assert_eq!(board.read(own, 16).unwrap()[0], 1);
+    drop(board);
+    // The next program to copy would otherwise wait for this window to answer.
+    // SAFETY: the window belongs to this thread.
+    unsafe { DestroyWindow(window) }.unwrap();
+    ignored();
+    // The same text copied by a program is.
+    clipboard.put(&[text("직접 씀")]);
+    saved();
+
     drop(watcher);
     clipboard.put(&[text("종료 후")]);
     ignored();

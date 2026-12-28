@@ -21,7 +21,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{PWSTR, Result, w};
 
 use crate::core::capture::{self, Snapshot};
-use crate::core::clipboard::{Clipboard, named_format};
+use crate::core::clipboard::{Clipboard, OWN_ITEM, named_format};
 use crate::core::{images, security};
 use crate::state::{AppState, now_ms};
 
@@ -180,6 +180,9 @@ fn read(state: &AppState, window: HWND) -> Option<Copied> {
         eprintln!("another program kept the clipboard, so a copy was not saved");
         return None;
     };
+    if clipboard.has(named_format(OWN_ITEM)) {
+        return None;
+    }
     // The active program is usually, but not always, the one that owns the clipboard.
     // SAFETY: no pointers are involved.
     let (owner, active) = unsafe {

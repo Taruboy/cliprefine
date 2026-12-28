@@ -3,6 +3,7 @@ pub mod classifier;
 pub mod clipboard;
 pub mod crypto;
 pub mod images;
+pub mod refiner;
 pub mod security;
 pub mod sensitive;
 pub mod storage;

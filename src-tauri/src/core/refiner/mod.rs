@@ -1,0 +1,3 @@
+//! Cleans copied content for pasting. The stored original never changes.
+
+pub mod url;

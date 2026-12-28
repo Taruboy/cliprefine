@@ -39,6 +39,11 @@ pub enum StorageError {
     Random(#[from] getrandom::Error),
     #[error("더 새로운 버전의 ClipRefine에서 만든 기록입니다(형식 {0}).")]
     UnsupportedSchema(i64),
+    #[error("이전 기록을 {}(으)로 옮겼지만 새 기록을 만들지 못했습니다: {source}", .locked_dir.display())]
+    AfterSetAside {
+        locked_dir: PathBuf,
+        source: Box<StorageError>,
+    },
 }
 
 type Result<T> = std::result::Result<T, StorageError>;
@@ -87,23 +92,38 @@ impl Storage {
     /// Opens the history in `dir`. A history that cannot be decrypted is moved aside, never deleted.
     pub fn open(dir: &Path) -> Result<Opened> {
         fs::create_dir_all(dir)?;
+        // Two instances creating the key at once would leave one history without its key.
+        // Windows releases the lock when this handle closes, even after a crash.
+        let guard = File::create(dir.join("open.lock"))?;
+        guard.lock()?;
+
         if let Some(storage) = try_open(dir)? {
             return Ok(Opened {
                 storage,
                 locked_dir: None,
             });
         }
+        // Sealing first means that a DPAPI outage moves nothing.
+        let key = SealedKey::generate()?;
         let locked_dir = set_aside(dir)?;
-        let key = create_key(dir)?;
-        Ok(Opened {
-            storage: connect(&dir.join(DB_FILE), &key)?,
-            locked_dir: Some(locked_dir),
-        })
+        match key
+            .save(dir)
+            .and_then(|key| connect(&dir.join(DB_FILE), &key))
+        {
+            Ok(storage) => Ok(Opened {
+                storage,
+                locked_dir: Some(locked_dir),
+            }),
+            Err(e) => Err(StorageError::AfterSetAside {
+                locked_dir,
+                source: Box::new(e),
+            }),
+        }
     }
 
     /// Saves an item, or moves the one with the same hash back to the top. Returns its id.
     pub fn upsert(&self, item: &NewItem, now: i64) -> Result<i64> {
-        Ok(self.conn.query_row(
+        self.write_returning(
             "INSERT INTO clipboard_items (
                  content_hash, content_type, raw_text, html_text, image_path, thumb_path,
                  preview_snippet, metadata_json, has_refinement, is_sensitive, byte_size,
@@ -134,8 +154,8 @@ impl Storage {
                 ":source_app_exe": item.source_app_exe,
                 ":now": now,
             },
-            |row| row.get(0),
-        )?)
+        )?
+        .ok_or(StorageError::Sqlite(rusqlite::Error::QueryReturnedNoRows))
     }
 
     pub fn get(&self, id: i64) -> Result<Option<StoredItem>> {
@@ -194,15 +214,23 @@ impl Storage {
 
     /// Returns the new pin state, or `None` when the item no longer exists.
     pub fn toggle_pin(&self, id: i64) -> Result<Option<bool>> {
-        Ok(self
-            .conn
-            .query_row(
-                "UPDATE clipboard_items SET is_pinned = 1 - is_pinned WHERE id = ?1
-                 RETURNING is_pinned",
-                [id],
-                |row| row.get(0),
-            )
-            .optional()?)
+        self.write_returning(
+            "UPDATE clipboard_items SET is_pinned = 1 - is_pinned WHERE id = ?1
+             RETURNING is_pinned",
+            [id],
+        )
+    }
+
+    /// Runs a write that returns at most one value. Unlike `query_row`, it reads to the end,
+    /// because SQLite only reports a failed commit on the last step.
+    fn write_returning<T: FromSql>(&self, sql: &str, params: impl Params) -> Result<Option<T>> {
+        let mut statement = self.conn.prepare_cached(sql)?;
+        let mut rows = statement.query(params)?;
+        let mut value = None;
+        while let Some(row) = rows.next()? {
+            value = Some(row.get(0)?);
+        }
+        Ok(value)
     }
 
     /// Like the other removals, returns the image files that no longer belong to any item.
@@ -345,23 +373,35 @@ fn load_or_create_key(dir: &Path) -> Result<Option<[u8; 32]>> {
             if dir.join(DB_FILE).try_exists()? {
                 Ok(None)
             } else {
-                create_key(dir).map(Some)
+                SealedKey::generate()?.save(dir).map(Some)
             }
         }
         Err(e) => Err(e.into()),
     }
 }
 
-/// The key reaches the disk before any database is encrypted with it.
-fn create_key(dir: &Path) -> Result<[u8; 32]> {
-    let key = crypto::random_key()?;
-    let temp = dir.join("key.bin.tmp");
-    let mut file = File::create(&temp)?;
-    file.write_all(&crypto::protect(&key)?)?;
-    file.sync_all()?;
-    drop(file);
-    fs::rename(temp, dir.join(KEY_FILE))?;
-    Ok(key)
+struct SealedKey {
+    key: [u8; 32],
+    sealed: Vec<u8>,
+}
+
+impl SealedKey {
+    fn generate() -> Result<Self> {
+        let key = crypto::random_key()?;
+        let sealed = crypto::protect(&key)?;
+        Ok(Self { key, sealed })
+    }
+
+    /// The key reaches the disk before any database is encrypted with it.
+    fn save(self, dir: &Path) -> Result<[u8; 32]> {
+        let temp = dir.join("key.bin.tmp");
+        let mut file = File::create(&temp)?;
+        file.write_all(&self.sealed)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(temp, dir.join(KEY_FILE))?;
+        Ok(self.key)
+    }
 }
 
 fn connect(path: &Path, key: &[u8; 32]) -> Result<Storage> {
@@ -722,5 +762,127 @@ mod tests {
         s.toggle_pin(keep).unwrap();
         s.clear_unpinned().unwrap();
         assert_eq!(found(&s, ""), [keep]);
+    }
+
+    #[test]
+    fn instances_starting_together_share_one_key() {
+        for _ in 0..20 {
+            let dir = tempfile::tempdir().unwrap();
+            let start = std::sync::Barrier::new(2);
+            let opened = std::thread::scope(|scope| {
+                [(); 2]
+                    .map(|_| {
+                        scope.spawn(|| {
+                            start.wait();
+                            Storage::open(dir.path())
+                        })
+                    })
+                    .map(|thread| thread.join().unwrap())
+            });
+            for result in opened {
+                result.unwrap();
+            }
+            assert!(Storage::open(dir.path()).unwrap().locked_dir.is_none());
+        }
+    }
+
+    #[test]
+    fn failed_commit_is_reported_as_an_error() {
+        let (_d, s) = open();
+        let id = s.upsert(&text("a", "본문"), 1).unwrap();
+        // A deferred foreign key is only checked when the statement commits.
+        s.conn
+            .execute_batch(
+                "CREATE TABLE parent (id INTEGER PRIMARY KEY);
+                 CREATE TABLE child (p REFERENCES parent DEFERRABLE INITIALLY DEFERRED);
+                 CREATE TRIGGER fail_insert AFTER INSERT ON clipboard_items
+                     BEGIN INSERT INTO child VALUES (999); END;
+                 CREATE TRIGGER fail_update AFTER UPDATE ON clipboard_items
+                     BEGIN INSERT INTO child VALUES (999); END;",
+            )
+            .unwrap();
+        let saved = s.upsert(&text("b", "본문"), 2);
+        assert_eq!(found(&s, ""), [id]);
+        assert!(saved.is_err(), "upsert reported {saved:?}");
+        let pinned = s.toggle_pin(id);
+        assert!(!s.get(id).unwrap().unwrap().is_pinned);
+        assert!(pinned.is_err(), "toggle_pin reported {pinned:?}");
+    }
+
+    #[test]
+    fn error_after_moving_history_says_where_it_went() {
+        let dir = tempfile::tempdir().unwrap();
+        drop(Storage::open(dir.path()).unwrap());
+        fs::write(dir.path().join(KEY_FILE), b"broken").unwrap();
+        // A folder in the way of the temporary file makes writing the new key fail.
+        fs::create_dir(dir.path().join("key.bin.tmp")).unwrap();
+
+        let message = Storage::open(dir.path()).unwrap_err().to_string();
+        let kept = locked_dirs(dir.path());
+        assert_eq!(kept.len(), 1);
+        assert!(kept[0].join(DB_FILE).exists());
+        assert!(
+            message.contains(&kept[0].display().to_string()),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn set_aside_history_opens_again_with_its_own_key() {
+        for bad_key in [
+            b"broken".to_vec(),
+            crypto::protect(&crypto::random_key().unwrap()).unwrap(),
+        ] {
+            let (source, s) = open();
+            s.upsert(&text("a", "최근 항목"), 1).unwrap();
+            // Copying while it is open keeps the item in the WAL, as after a crash.
+            let dir = tempfile::tempdir().unwrap();
+            for name in [DB_FILE, "cliprefine.db-wal"] {
+                fs::copy(source.path().join(name), dir.path().join(name)).unwrap();
+            }
+            fs::write(dir.path().join(KEY_FILE), bad_key).unwrap();
+
+            let kept = Storage::open(dir.path()).unwrap().locked_dir.unwrap();
+            fs::copy(source.path().join(KEY_FILE), kept.join(KEY_FILE)).unwrap();
+            let recovered = Storage::open(&kept).unwrap();
+            assert!(recovered.locked_dir.is_none());
+            assert_eq!(found(&recovered.storage, "최근 항목").len(), 1);
+        }
+    }
+
+    #[test]
+    fn failed_move_leaves_the_history_in_place() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        drop(Storage::open(dir.path()).unwrap());
+        let db = fs::read(dir.path().join(DB_FILE)).unwrap();
+        fs::write(dir.path().join(KEY_FILE), b"broken").unwrap();
+        fs::create_dir(dir.path().join("images")).unwrap();
+        let _held = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .share_mode(0)
+            .open(dir.path().join("images/a.bin"))
+            .unwrap();
+
+        assert!(matches!(
+            Storage::open(dir.path()),
+            Err(StorageError::Io(_))
+        ));
+        assert_eq!(fs::read(dir.path().join(DB_FILE)).unwrap(), db);
+        assert!(dir.path().join(KEY_FILE).exists());
+        assert!(locked_dirs(dir.path()).is_empty());
+    }
+
+    fn locked_dirs(dir: &Path) -> Vec<PathBuf> {
+        fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| {
+                let name = path.file_name().unwrap().to_string_lossy();
+                name.starts_with("locked-")
+            })
+            .collect()
     }
 }

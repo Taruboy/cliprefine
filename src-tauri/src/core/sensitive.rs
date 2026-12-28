@@ -1,14 +1,18 @@
 //! Finds secrets in copied text so that they are never shown by accident.
 
+use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::LazyLock;
 
+use aho_corasick::AhoCorasick;
 use regex::Regex;
 
 use crate::dto::ContentType;
 
 const MASK: &str = "••••••••";
 const PREVIEW_CHARS: usize = 200;
+/// Shorter values appear by chance all over a text.
+const MIN_REPEATED_CHARS: usize = 4;
 
 fn pattern(source: &str) -> Regex {
     Regex::new(source).expect("the pattern is a valid constant")
@@ -101,6 +105,44 @@ pub fn find(text: &str, content_type: ContentType) -> Vec<Range<usize>> {
         }
     }
     merge(found)
+}
+
+/// Finds the secrets of `raw` in a text made from it, also where they lost their name.
+/// Whitespace is ignored, because refining may break or join lines inside a secret.
+pub fn find_in_refined(
+    refined: &str,
+    content_type: ContentType,
+    raw: &str,
+    secrets: &[Range<usize>],
+) -> Vec<Range<usize>> {
+    let mut found = find(refined, content_type);
+    let values: HashSet<String> = secrets
+        .iter()
+        .map(|secret| compact(&raw[secret.clone()]).0)
+        .filter(|value| value.chars().count() >= MIN_REPEATED_CHARS)
+        .collect();
+    // Hiding everything is the safe answer in the unlikely case that the search cannot be built.
+    let Ok(search) = AhoCorasick::new(values) else {
+        return merge(vec![0..refined.len()]);
+    };
+    let (text, positions) = compact(refined);
+    found.extend(
+        search
+            .find_overlapping_iter(&text)
+            .map(|m| positions[m.start()]..positions[m.end() - 1] + 1),
+    );
+    merge(found)
+}
+
+/// The text without whitespace, and where each of its bytes was.
+fn compact(text: &str) -> (String, Vec<usize>) {
+    let mut compacted = String::with_capacity(text.len());
+    let mut positions = Vec::with_capacity(text.len());
+    for (at, letter) in text.char_indices().filter(|(_, c)| !c.is_whitespace()) {
+        compacted.push(letter);
+        positions.extend(at..at + letter.len_utf8());
+    }
+    (compacted, positions)
 }
 
 /// Stops at an `&` only when another query parameter follows, since passwords may contain one.
@@ -360,5 +402,17 @@ mod tests {
         ] {
             assert_eq!(masked(text), text);
         }
+    }
+
+    #[test]
+    fn a_secret_is_hidden_even_when_refining_removes_its_name() {
+        let raw = "password=hunter2";
+        let found = find_in_refined(
+            "값: hunter2 끝",
+            ContentType::PlainText,
+            raw,
+            &find(raw, ContentType::PlainText),
+        );
+        assert_eq!(mask("값: hunter2 끝", &found), "값: •••••••• 끝");
     }
 }

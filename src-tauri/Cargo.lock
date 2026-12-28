@@ -356,6 +356,7 @@ dependencies = [
 name = "cliprefine"
 version = "0.1.0"
 dependencies = [
+ "aho-corasick",
  "base64 0.23.1",
  "chrono",
  "getrandom 0.4.4",

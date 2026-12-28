@@ -4,8 +4,9 @@ use image::RgbaImage;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
+use crate::core::derive::derive;
+use crate::core::images;
 use crate::core::storage::{NewItem, StorageError};
-use crate::core::{classifier, images, sensitive};
 use crate::dto::ContentType;
 use crate::state::AppState;
 
@@ -58,18 +59,17 @@ pub fn save(state: &AppState, snapshot: Snapshot, now: i64) -> Result<Option<i64
 }
 
 fn text_item(text: String, html: Option<String>) -> NewItem {
-    let classified = classifier::classify(&text, html.is_some());
-    let secrets = sensitive::find(&text, classified.content_type);
+    let derived = derive(&text, html.is_some());
     NewItem {
         content_hash: hash("text", text.as_bytes()),
-        content_type: classified.content_type,
+        content_type: derived.content_type,
         html_text: html,
         image_path: None,
         thumb_path: None,
-        preview_snippet: sensitive::preview(&text, &secrets),
-        metadata_json: classified.metadata_json,
-        has_refinement: false,
-        is_sensitive: !secrets.is_empty(),
+        preview_snippet: derived.preview_snippet,
+        metadata_json: derived.metadata_json,
+        has_refinement: derived.has_refinement,
+        is_sensitive: derived.is_sensitive,
         byte_size: text.len() as i64,
         raw_text: Some(text),
         source_app_name: None,
@@ -115,6 +115,7 @@ fn app_name(exe: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::storage::Storage;
 
     fn state() -> (tempfile::TempDir, AppState) {
         let dir = tempfile::tempdir().unwrap();
@@ -150,6 +151,8 @@ mod tests {
         assert_eq!(got.preview_snippet, "password=••••••••");
         assert!(got.is_sensitive && !got.has_refinement);
         assert_eq!(got.byte_size, 16);
+        let id = copy(&s, "https://a.com/?utm_source=x", 2);
+        assert!(s.storage().get(id).unwrap().unwrap().item.has_refinement);
     }
 
     #[test]
@@ -259,5 +262,17 @@ mod tests {
                 .count(),
             2
         );
+    }
+
+    #[test]
+    fn opening_describes_older_items_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut old = text_item("https://a.com/?utm_source=x".into(), None);
+        old.has_refinement = false;
+        let storage = Storage::open(dir.path()).unwrap().storage;
+        let id = storage.upsert(&old, 1).unwrap();
+        drop(storage);
+        let (s, _) = AppState::open(dir.path(), 2).unwrap();
+        assert!(s.storage().get(id).unwrap().unwrap().item.has_refinement);
     }
 }

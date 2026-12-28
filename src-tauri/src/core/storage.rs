@@ -12,6 +12,7 @@ use rusqlite::{
 };
 
 use crate::core::crypto;
+use crate::core::derive::{self, derive};
 use crate::dto::{ClipboardItemDto, ContentType, Filter};
 
 const DB_FILE: &str = "cliprefine.db";
@@ -141,8 +142,12 @@ impl Storage {
                  last_used_at = excluded.last_used_at,
                  use_count = use_count + 1,
                  -- A plain copy of formatted text must not lose the formatting.
-                 content_type = CASE WHEN excluded.html_text IS NULL
+                 content_type = CASE WHEN excluded.html_text IS NULL AND html_text IS NOT NULL
                      THEN content_type ELSE excluded.content_type END,
+                 metadata_json = CASE WHEN excluded.html_text IS NULL AND html_text IS NOT NULL
+                     THEN metadata_json ELSE excluded.metadata_json END,
+                 has_refinement = CASE WHEN excluded.html_text IS NULL AND html_text IS NOT NULL
+                     THEN has_refinement ELSE excluded.has_refinement END,
                  html_text = COALESCE(excluded.html_text, html_text),
                  preview_snippet = excluded.preview_snippet,
                  is_sensitive = excluded.is_sensitive
@@ -165,6 +170,57 @@ impl Storage {
             },
         )?
         .ok_or(StorageError::Sqlite(rusqlite::Error::QueryReturnedNoRows))
+    }
+
+    /// Describes every text again when an older version of the rules described it.
+    /// All or nothing, so that an interrupted run starts over at the next start.
+    pub fn refresh_derived(&mut self, now: i64) -> Result<()> {
+        let version = derive::VERSION.to_string();
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let stored: Option<String> = tx
+            .query_row(
+                "SELECT value_json FROM app_settings WHERE key = 'derived_version'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if stored.as_deref() == Some(&version) {
+            return Ok(());
+        }
+        let ids: Vec<i64> = tx
+            .prepare("SELECT id FROM clipboard_items WHERE raw_text IS NOT NULL")?
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        for id in ids {
+            let (text, has_html): (String, bool) = tx.query_row(
+                "SELECT raw_text, html_text IS NOT NULL FROM clipboard_items WHERE id = ?1",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            let derived = derive(&text, has_html);
+            tx.execute(
+                "UPDATE clipboard_items SET
+                     content_type = ?2, metadata_json = ?3, preview_snippet = ?4,
+                     is_sensitive = ?5, has_refinement = ?6
+                 WHERE id = ?1",
+                (
+                    id,
+                    derived.content_type,
+                    derived.metadata_json,
+                    derived.preview_snippet,
+                    derived.is_sensitive,
+                    derived.has_refinement,
+                ),
+            )?;
+        }
+        tx.execute(
+            "INSERT OR REPLACE INTO app_settings (key, value_json, updated_at)
+             VALUES ('derived_version', ?1, ?2)",
+            (version, now),
+        )?;
+        Ok(tx.commit()?)
     }
 
     pub fn get(&self, id: i64) -> Result<Option<StoredItem>> {
@@ -996,5 +1052,56 @@ mod tests {
             s.image_files().unwrap(),
             ["i.bin".to_string(), "thumb_i.bin".into()].into()
         );
+    }
+
+    #[test]
+    fn older_items_are_derived_again_only_once() {
+        let (_d, mut s) = open();
+        let mut old = text("a", "https://a.com/?utm_source=x");
+        old.preview_snippet = "낡은 값".into();
+        let id = s.upsert(&old, 5).unwrap();
+        s.toggle_pin(id).unwrap();
+        s.refresh_derived(10).unwrap();
+        let got = s.get(id).unwrap().unwrap();
+        assert!(got.item.content_type == ContentType::Url && got.item.has_refinement);
+        assert_eq!(got.item.preview_snippet, "https://a.com/?utm_source=x");
+        assert_eq!(got.item.metadata_json, r#"{"host":"a.com"}"#);
+        assert_eq!(
+            (got.last_used_at, got.use_count, got.is_pinned),
+            (5, 1, true)
+        );
+        s.conn
+            .execute("UPDATE clipboard_items SET preview_snippet = '그대로'", [])
+            .unwrap();
+        s.refresh_derived(11).unwrap();
+        assert_eq!(s.get(id).unwrap().unwrap().item.preview_snippet, "그대로");
+    }
+
+    #[test]
+    fn a_failed_refresh_changes_nothing_and_runs_again() {
+        let (_d, mut s) = open();
+        let ids = ["https://a.com/1", "https://a.com/2"].map(|t| s.upsert(&text(t, t), 1).unwrap());
+        s.conn.execute_batch(&format!(
+            "CREATE TRIGGER fail BEFORE UPDATE ON clipboard_items WHEN old.id = {} BEGIN SELECT RAISE(ABORT, 'x'); END;", ids[1],
+        )).unwrap();
+        assert!(s.refresh_derived(2).is_err());
+        assert!(s.get(ids[0]).unwrap().unwrap().item.content_type == ContentType::PlainText);
+        s.conn.execute_batch("DROP TRIGGER fail").unwrap();
+        s.refresh_derived(3).unwrap();
+        assert!(
+            ids.iter()
+                .all(|id| s.get(*id).unwrap().unwrap().item.content_type == ContentType::Url)
+        );
+    }
+
+    #[test]
+    fn plain_recopy_keeps_the_refinement_of_formatted_text() {
+        let (_d, s) = open();
+        let mut rich = text("h", "본문");
+        rich.html_text = Some("<b>본문</b>".into());
+        rich.has_refinement = true;
+        let id = s.upsert(&rich, 1).unwrap();
+        s.upsert(&text("h", "본문"), 2).unwrap();
+        assert!(s.get(id).unwrap().unwrap().item.has_refinement);
     }
 }

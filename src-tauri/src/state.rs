@@ -28,8 +28,12 @@ impl AppState {
             paused: AtomicBool::new(false),
         };
         {
-            let storage = state.storage();
+            let mut storage = state.storage();
             state.prune(&storage, now)?;
+            // The old descriptions still work, and the next start tries again.
+            if let Err(e) = storage.refresh_derived(now) {
+                eprintln!("older items were not described again: {e}");
+            }
             // A file that cannot be removed now is found again at the next start.
             let _ = state.images.sweep(&storage.image_files()?);
         }

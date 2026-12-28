@@ -62,3 +62,17 @@ pub struct DiffSegment {
     pub kind: DiffKind,
     pub text: String,
 }
+
+/// No `Debug`: it could print clipboard contents.
+#[derive(Clone, Serialize)]
+pub struct ItemPreviewDto {
+    pub id: i64,
+    pub content_type: ContentType,
+    pub raw_text: Option<String>,
+    pub image_path: Option<String>,
+    pub default_refined_text: Option<String>,
+    /// Empty when nothing changes and when the text is too large to compare.
+    pub diff_segments: Vec<DiffSegment>,
+    pub actions: Vec<RefineActionDto>,
+    pub is_sensitive: bool,
+}

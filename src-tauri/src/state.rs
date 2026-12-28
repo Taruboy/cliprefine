@@ -1,0 +1,58 @@
+//! What the commands and the clipboard watcher share.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use crate::core::images::ImageStore;
+use crate::core::storage::{Storage, StorageError};
+
+// Fixed until the settings screen exists (M6).
+const MAX_ITEMS: u32 = 1000;
+const RETENTION_DAYS: u32 = 30;
+
+pub struct AppState {
+    storage: Mutex<Storage>,
+    pub images: ImageStore,
+    pub paused: AtomicBool,
+}
+
+impl AppState {
+    /// Also returns where an unreadable history was moved, if there was one.
+    pub fn open(dir: &Path, now: i64) -> Result<(Self, Option<PathBuf>), StorageError> {
+        let opened = Storage::open(dir)?;
+        let state = Self {
+            storage: Mutex::new(opened.storage),
+            images: ImageStore::new(dir),
+            paused: AtomicBool::new(false),
+        };
+        {
+            let storage = state.storage();
+            state.prune(&storage, now)?;
+            // A file that cannot be removed now is found again at the next start.
+            let _ = state.images.sweep(&storage.image_files()?);
+        }
+        Ok((state, opened.locked_dir))
+    }
+
+    /// Every write is one SQLite statement or transaction, so a panic cannot leave it half done.
+    pub fn storage(&self) -> MutexGuard<'_, Storage> {
+        self.storage.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Removes items past the retention limits, with their image files.
+    pub fn prune(&self, storage: &Storage, now: i64) -> Result<(), StorageError> {
+        let files = storage.gc(MAX_ITEMS, RETENTION_DAYS, now)?;
+        // The sweep at the next start removes whatever is left.
+        let _ = self.images.remove(&files);
+        Ok(())
+    }
+}
+
+pub fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as i64
+}

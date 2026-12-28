@@ -57,7 +57,8 @@ pub fn find(text: &str, content_type: ContentType) -> Vec<Range<usize>> {
             .captures_iter(text)
             .filter_map(|c| c.get(1).map(|m| m.range())),
     );
-    if matches!(content_type, ContentType::PlainText | ContentType::RichText) {
+    // A value found above is enough: "password=…" should keep its readable name.
+    if found.is_empty() && matches!(content_type, ContentType::PlainText | ContentType::RichText) {
         let word = text.trim();
         if looks_like_password(word) {
             let start = text.len() - text.trim_start().len();

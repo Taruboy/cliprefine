@@ -93,12 +93,17 @@ export default function App() {
       try {
         const args = { text: "", filter: "all", limit: 50, offset: 0 };
         const found = await invoke<ClipboardItemDto[]>("query_history", args);
-        if (request === latest) setItems(found);
+        if (request !== latest) return;
+        setItems(found);
+        // Kept from here on, so that a new copy cannot replace the choice just before Enter.
+        setChosenId((id) => id ?? found[0]?.id ?? null);
       } catch (e) {
         if (request === latest) setError(`기록을 불러오지 못했습니다. ${e}`);
       }
     }
     function startOver() {
+      // A button that was used last time would otherwise take the next Enter.
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       setChosenId(null);
       setError("");
       setStatus("");

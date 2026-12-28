@@ -32,6 +32,8 @@ pub fn execute_paste(
         Err(TryLockError::Poisoned(lock)) => lock.into_inner(),
         Ok(lock) => lock,
     };
+    // Read first: preparing a large image takes long enough to close or reopen the popup.
+    let (session, target) = popup.current();
     let formats = paster::formats(&state, id, &mode)?;
     copy(&app, &formats)?;
 
@@ -42,10 +44,11 @@ pub fn execute_paste(
         Err(e) => eprintln!("a pasted item was not moved to the top: {e}"),
     }
 
-    let Some(target) = popup.target() else {
+    let Some(target) = target else {
         return Ok(PasteOutcome::Copied);
     };
-    if matches!(mode, PasteMode::CopyOnly) || !paster::focus(target) {
+    let is_wanted = || popup.is_current(session);
+    if matches!(mode, PasteMode::CopyOnly) || !paster::focus(target, is_wanted) {
         return Ok(PasteOutcome::Copied);
     }
     window::hide(&app);

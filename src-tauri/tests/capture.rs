@@ -284,7 +284,7 @@ fn watches_an_isolated_clipboard() {
     assert_eq!(board.read(own, 16).unwrap()[0], 1);
     drop(board);
     // No window is active here, so nothing may be typed.
-    assert!(!paster::paste_into(window) && !paster::focus(window));
+    assert!(!paster::paste_into(window) && !paster::focus(window, || true));
     // The next program to copy would otherwise wait for this window to answer.
     // SAFETY: the window belongs to this thread.
     unsafe { DestroyWindow(window) }.unwrap();

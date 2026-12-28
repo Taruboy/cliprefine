@@ -1,5 +1,6 @@
 //! Puts a stored item into the form that gets pasted, and pastes it into another window.
 
+use std::cell::Cell;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -76,10 +77,12 @@ fn image_formats(state: &AppState, file: &str) -> Option<Formats> {
     Some(vec![(named_format("PNG"), png), (CF_DIB, dib)])
 }
 
-/// Makes `target` the active window. Returns whether it is.
-pub fn focus(target: HWND) -> bool {
-    // A held Enter repeats, and in a chat window that would send the message.
-    if !wait_until(Duration::from_secs(1), || !is_down(VK_RETURN)) {
+/// Makes `target` the active window, unless that is no longer wanted. Returns whether it is.
+pub fn focus(target: HWND, is_wanted: impl Fn() -> bool) -> bool {
+    // A held Enter repeats, and a double tap presses it again. In a chat window either of them
+    // would send the message.
+    let (limit, quiet) = (Duration::from_secs(1), Duration::from_millis(150));
+    if !stays_up(limit, quiet, || is_down(VK_RETURN)) || !is_wanted() {
         return false;
     }
     // SAFETY: no pointers are involved, and a closed window only makes the call fail.
@@ -157,6 +160,20 @@ fn key_event(key: VIRTUAL_KEY, up: bool) -> INPUT {
             },
         },
     }
+}
+
+/// Waits until a key has been up for all of `quiet`.
+fn stays_up(limit: Duration, quiet: Duration, is_down: impl Fn() -> bool) -> bool {
+    let up_since = Cell::new(None);
+    wait_until(limit, || {
+        if is_down() {
+            up_since.set(None);
+            return false;
+        }
+        let since = up_since.get().unwrap_or_else(Instant::now);
+        up_since.set(Some(since));
+        since.elapsed() >= quiet
+    })
 }
 
 fn wait_until(limit: Duration, done: impl Fn() -> bool) -> bool {
@@ -339,6 +356,24 @@ mod tests {
         let keys = paste_keys(|key| key == VK_RSHIFT || key == VK_LMENU);
         assert_eq!(keys[..2], [(VK_RSHIFT, true), (VK_LMENU, true)]);
         assert_eq!(keys[2..], paste);
+    }
+
+    #[test]
+    fn a_double_tap_is_over_before_the_focus_moves() {
+        let quiet = Duration::from_millis(40);
+        let (checks, last_down) = (Cell::new(0), Cell::new(Instant::now()));
+        // Down, up for two checks, down again, then up for good.
+        let is_down = || {
+            checks.set(checks.get() + 1);
+            let down = matches!(checks.get(), 1 | 2 | 5);
+            if down {
+                last_down.set(Instant::now());
+            }
+            down
+        };
+        assert!(stays_up(Duration::from_secs(5), quiet, is_down));
+        assert!(checks.get() > 5 && last_down.get().elapsed() >= quiet);
+        assert!(!stays_up(quiet, quiet, || true));
     }
 
     #[test]

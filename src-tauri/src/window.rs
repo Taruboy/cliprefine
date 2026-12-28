@@ -1,6 +1,6 @@
 //! The popup: where it appears, and which window gets the focus back.
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use tauri::{
     AppHandle, Emitter, Manager, Monitor, PhysicalPosition, PhysicalRect, WebviewWindow, Window,
@@ -16,24 +16,52 @@ const LABEL: &str = "main";
 const WIDTH: f64 = 680.0;
 const HEIGHT: f64 = 460.0;
 
-/// The window that was active before the popup opened, if it is known.
-/// A number, because window handles cannot move between threads.
+/// What the popup was opened for. Closing it ends the session, and with it a paste that has
+/// not reached the other window yet.
+#[derive(Default)]
+struct Session {
+    number: u64,
+    /// The window that was active before, if it is known. A number, because window handles
+    /// cannot move between threads.
+    target: Option<isize>,
+}
+
 #[derive(Default)]
 pub struct Popup {
-    target: Mutex<Option<isize>>,
+    session: Mutex<Session>,
     /// Held while an item is being pasted, so that a second press cannot paste it twice.
     pub pasting: Mutex<()>,
 }
 
 impl Popup {
-    pub fn target(&self) -> Option<HWND> {
-        let target = self.target.lock().unwrap_or_else(PoisonError::into_inner);
-        target.map(|window| HWND(window as _))
+    fn session(&self) -> MutexGuard<'_, Session> {
+        self.session.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn set_target(&self, window: Option<HWND>) {
-        let mut target = self.target.lock().unwrap_or_else(PoisonError::into_inner);
-        *target = window.map(|window| window.0 as isize);
+    /// The number of the current session, and its target.
+    pub fn current(&self) -> (u64, Option<HWND>) {
+        let session = self.session();
+        (
+            session.number,
+            session.target.map(|window| HWND(window as _)),
+        )
+    }
+
+    pub fn is_current(&self, number: u64) -> bool {
+        self.session().number == number
+    }
+
+    /// Also ends the previous session, and returns its target.
+    fn start(&self, target: Option<HWND>) -> Option<HWND> {
+        let mut session = self.session();
+        session.number += 1;
+        let previous = session.target.take();
+        session.target = target.map(|window| window.0 as isize);
+        previous.map(|window| HWND(window as _))
+    }
+
+    fn end(&self) -> Option<HWND> {
+        self.start(None)
     }
 }
 
@@ -55,7 +83,7 @@ pub fn toggle(app: &AppHandle) {
 
 /// Without a `target`, chosen items are only copied.
 pub fn open(app: &AppHandle, target: Option<HWND>) {
-    app.state::<Popup>().set_target(target);
+    app.state::<Popup>().start(target);
     if let Err(e) = show(app, target) {
         eprintln!("the popup could not be opened: {e}");
     }
@@ -73,7 +101,8 @@ fn show(app: &AppHandle, target: Option<HWND>) -> tauri::Result<()> {
 
 /// Hides the popup and returns to the window that was active before.
 pub fn dismiss(app: &AppHandle) {
-    if let Some(target) = app.state::<Popup>().target() {
+    // Ends the session first: a paste in progress must not find its target active again.
+    if let Some(target) = app.state::<Popup>().end() {
         // SAFETY: no pointers are involved, and a closed window only makes the call fail.
         let _ = unsafe { SetForegroundWindow(target) };
     }
@@ -81,6 +110,7 @@ pub fn dismiss(app: &AppHandle) {
 }
 
 pub fn hide(app: &AppHandle) {
+    app.state::<Popup>().end();
     if let Some(window) = find(app) {
         // Fails only while the app is closing.
         let _ = window.hide();
@@ -132,6 +162,19 @@ fn position(area: &PhysicalRect<i32, u32>, scale: f64) -> PhysicalPosition<i32> 
 mod tests {
     use super::*;
     use tauri::PhysicalSize;
+
+    #[test]
+    fn closing_or_reopening_the_popup_ends_its_session() {
+        let popup = Popup::default();
+        let window = HWND(7 as _);
+        popup.start(Some(window));
+        let (first, target) = popup.current();
+        assert!(target == Some(window) && popup.is_current(first));
+        assert!(popup.end() == Some(window));
+        assert!(!popup.is_current(first) && popup.current().1.is_none());
+        popup.start(Some(window));
+        assert!(!popup.is_current(first));
+    }
 
     #[test]
     fn the_popup_fits_on_every_screen() {

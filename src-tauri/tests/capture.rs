@@ -250,13 +250,14 @@ fn watches_an_isolated_clipboard() {
     ]);
     saved();
 
+    let settings = state.settings();
+    let excluded = [me.to_uppercase()];
     state
-        .storage()
-        .set_excluded_apps(&[me.to_uppercase()], 1)
+        .change_settings(settings.clone(), &excluded, now_ms())
         .unwrap();
     clipboard.put(&[text("제외 앱")]);
     ignored();
-    state.storage().set_excluded_apps(&[], 2).unwrap();
+    state.change_settings(settings, &[], now_ms()).unwrap();
 
     state.paused.store(true, Ordering::Relaxed);
     clipboard.put(&[text("일시정지")]);

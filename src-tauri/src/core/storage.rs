@@ -11,10 +11,13 @@ use rusqlite::{
     Connection, ErrorCode, OptionalExtension, Params, Row, TransactionBehavior, named_params,
 };
 
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+
 use crate::core::crypto;
 use crate::core::derive::{self, derive};
 use crate::core::images;
-use crate::dto::{ClipboardItemDto, ContentType, Filter};
+use crate::dto::{ClipboardItemDto, ContentType, Filter, Settings};
 
 const DB_FILE: &str = "cliprefine.db";
 const KEY_FILE: &str = "key.bin";
@@ -28,6 +31,17 @@ const HISTORY_FILES: [&str; 5] = [
 ];
 const SCHEMA_VERSION: i64 = 1;
 const DAY_MS: i64 = 86_400_000;
+/// The key of the stored `Settings`.
+pub const SETTINGS: &str = "settings";
+const DERIVED_VERSION: &str = "derived_version";
+/// Unpinned items that are too old or beyond the newest `:max_items`.
+const EXPIRED: &str = "is_pinned = 0 AND (
+         last_used_at < :oldest
+         OR id NOT IN (
+             SELECT id FROM clipboard_items WHERE is_pinned = 0
+             ORDER BY last_used_at DESC, id DESC LIMIT :max_items
+         )
+     )";
 const MIGRATION_001: &str = include_str!("../../migrations/001_init.sql");
 
 #[derive(Debug, thiserror::Error)]
@@ -40,6 +54,8 @@ pub enum StorageError {
     Crypto(#[from] windows::core::Error),
     #[error(transparent)]
     Random(#[from] getrandom::Error),
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
     #[error(transparent)]
     Image(#[from] image::ImageError),
     #[error("더 새로운 버전의 ClipRefine에서 만든 기록입니다(형식 {0}).")]
@@ -176,18 +192,10 @@ impl Storage {
     /// Describes every text again when an older version of the rules described it.
     /// All or nothing, so that an interrupted run starts over at the next start.
     pub fn refresh_derived(&mut self, now: i64) -> Result<()> {
-        let version = derive::VERSION.to_string();
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let stored: Option<String> = tx
-            .query_row(
-                "SELECT value_json FROM app_settings WHERE key = 'derived_version'",
-                [],
-                |row| row.get(0),
-            )
-            .optional()?;
-        if stored.as_deref() == Some(&version) {
+        if read_value(&tx, DERIVED_VERSION)? == Some(derive::VERSION) {
             return Ok(());
         }
         let ids: Vec<i64> = tx
@@ -216,11 +224,38 @@ impl Storage {
                 ),
             )?;
         }
-        tx.execute(
-            "INSERT OR REPLACE INTO app_settings (key, value_json, updated_at)
-             VALUES ('derived_version', ?1, ?2)",
-            (version, now),
-        )?;
+        write_value(&tx, DERIVED_VERSION, &derive::VERSION, now)?;
+        Ok(tx.commit()?)
+    }
+
+    /// Returns `None` for a value that is missing or unreadable.
+    pub fn value<T: DeserializeOwned>(&self, key: &str) -> Result<Option<T>> {
+        read_value(&self.conn, key)
+    }
+
+    pub fn set_value(&self, key: &str, value: &impl Serialize, now: i64) -> Result<()> {
+        write_value(&self.conn, key, value, now)
+    }
+
+    /// Replaces the settings and the whole list of excluded programs, or changes nothing.
+    pub fn save_settings(
+        &mut self,
+        settings: &Settings,
+        excluded_apps: &[String],
+        now: i64,
+    ) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        write_value(&tx, SETTINGS, settings, now)?;
+        tx.execute("DELETE FROM excluded_apps", [])?;
+        let mut seen = HashSet::new();
+        for exe in excluded_apps.iter().map(|exe| exe.trim()) {
+            if !exe.is_empty() && seen.insert(exe.to_lowercase()) {
+                tx.execute(
+                    "INSERT INTO excluded_apps (exe_name, created_at) VALUES (?1, ?2)",
+                    (exe, now),
+                )?;
+            }
+        }
         Ok(tx.commit()?)
     }
 
@@ -320,18 +355,24 @@ impl Storage {
     /// Removes unpinned items that are too old or beyond the newest `max_items`.
     pub fn gc(&self, max_items: u32, retention_days: u32, now: i64) -> Result<Vec<String>> {
         self.delete_where(
-            "is_pinned = 0 AND (
-                 last_used_at < :oldest
-                 OR id NOT IN (
-                     SELECT id FROM clipboard_items WHERE is_pinned = 0
-                     ORDER BY last_used_at DESC, id DESC LIMIT :max_items
-                 )
-             )",
+            EXPIRED,
             named_params! {
                 ":oldest": now - i64::from(retention_days) * DAY_MS,
                 ":max_items": max_items,
             },
         )
+    }
+
+    /// How many items `gc` would remove.
+    pub fn count_expired(&self, max_items: u32, retention_days: u32, now: i64) -> Result<u32> {
+        Ok(self.conn.query_row(
+            &format!("SELECT COUNT(*) FROM clipboard_items WHERE {EXPIRED}"),
+            named_params! {
+                ":oldest": now - i64::from(retention_days) * DAY_MS,
+                ":max_items": max_items,
+            },
+            |row| row.get(0),
+        )?)
     }
 
     fn delete_where(&self, condition: &str, params: impl Params) -> Result<Vec<String>> {
@@ -371,22 +412,6 @@ impl Storage {
             .excluded_apps()?
             .iter()
             .any(|app| app.to_lowercase() == exe))
-    }
-
-    /// Replaces the whole list.
-    pub fn set_excluded_apps(&mut self, exes: &[String], now: i64) -> Result<()> {
-        let tx = self.conn.transaction()?;
-        tx.execute("DELETE FROM excluded_apps", [])?;
-        let mut seen = HashSet::new();
-        for exe in exes.iter().map(|exe| exe.trim()) {
-            if !exe.is_empty() && seen.insert(exe.to_lowercase()) {
-                tx.execute(
-                    "INSERT INTO excluded_apps (exe_name, created_at) VALUES (?1, ?2)",
-                    (exe, now),
-                )?;
-            }
-        }
-        Ok(tx.commit()?)
     }
 }
 
@@ -461,6 +486,25 @@ fn list_item(row: &Row) -> rusqlite::Result<ClipboardItemDto> {
         is_pinned: row.get("is_pinned")?,
         last_used_at: row.get("last_used_at")?,
     })
+}
+
+fn read_value<T: DeserializeOwned>(conn: &Connection, key: &str) -> Result<Option<T>> {
+    let json: Option<String> = conn
+        .query_row(
+            "SELECT value_json FROM app_settings WHERE key = ?1",
+            [key],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(json.and_then(|json| serde_json::from_str(&json).ok()))
+}
+
+fn write_value(conn: &Connection, key: &str, value: &impl Serialize, now: i64) -> Result<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES (?1, ?2, ?3)",
+        (key, serde_json::to_string(value)?, now),
+    )?;
+    Ok(())
 }
 
 fn escape_like(text: &str) -> String {
@@ -1046,7 +1090,9 @@ mod tests {
     #[test]
     fn excluded_apps_ignore_case_and_are_replaced_as_a_whole() {
         let (_d, mut s) = open();
-        s.set_excluded_apps(
+        let settings = Settings::default();
+        s.save_settings(
+            &settings,
             &[
                 "notepad.exe".into(),
                 " NOTEPAD.EXE ".into(),
@@ -1059,7 +1105,7 @@ mod tests {
         assert_eq!(s.excluded_apps().unwrap(), ["KeePass.exe", "notepad.exe"]);
         assert!(s.is_excluded("Notepad.exe").unwrap());
         assert!(!s.is_excluded("code.exe").unwrap());
-        s.set_excluded_apps(&["code.exe".into()], 2).unwrap();
+        s.save_settings(&settings, &["code.exe".into()], 2).unwrap();
         assert!(!s.is_excluded("notepad.exe").unwrap());
     }
 

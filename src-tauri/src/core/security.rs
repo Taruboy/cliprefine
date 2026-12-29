@@ -41,7 +41,8 @@ mod tests {
         let state = AppState::open(dir.path(), 0).unwrap().0;
         let app = |name: &str| Some(name.to_string());
         let apps = ["KeePass.exe".to_string()];
-        state.storage().set_excluded_apps(&apps, 1).unwrap();
+        let settings = state.settings();
+        state.change_settings(settings, &apps, 1).unwrap();
         assert!(allows_capture(&state, &[app("code.exe"), None]));
         assert!(allows_capture(&state, &[None, None]));
         assert!(!allows_capture(

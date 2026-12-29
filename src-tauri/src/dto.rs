@@ -98,3 +98,108 @@ pub struct ItemPreviewDto {
     pub actions: Vec<RefineActionDto>,
     pub is_sensitive: bool,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Theme {
+    /// Follows Windows.
+    System,
+    Light,
+    Dark,
+}
+
+/// The settings that are stored as one value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub shortcut: String,
+    pub theme: Theme,
+    pub max_items: u32,
+    pub retention_days: u32,
+    pub paste_delay_ms: u32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            shortcut: "Alt+V".into(),
+            theme: Theme::System,
+            max_items: 1000,
+            retention_days: 30,
+            paste_delay_ms: 40,
+        }
+    }
+}
+
+impl Settings {
+    /// Whether the numbers make sense. The list shows at most 2000 items.
+    pub fn is_valid(&self) -> bool {
+        (100..=2000).contains(&self.max_items)
+            && (1..=365).contains(&self.retention_days)
+            && self.paste_delay_ms <= 1000
+    }
+}
+
+/// Everything on the settings screen.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct AppSettingsDto {
+    #[serde(flatten)]
+    pub settings: Settings,
+    /// Kept by Windows, not in the history.
+    pub autostart: bool,
+    pub excluded_apps: Vec<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_outside_the_limits_are_refused() {
+        let changed = |change: fn(&mut Settings)| {
+            let mut settings = Settings::default();
+            change(&mut settings);
+            settings.is_valid()
+        };
+        assert!(Settings::default().is_valid());
+        for change in [
+            (|s| s.max_items = 100) as fn(&mut Settings),
+            |s| s.max_items = 2000,
+            |s| s.retention_days = 1,
+            |s| s.retention_days = 365,
+            |s| s.paste_delay_ms = 1000,
+        ] {
+            assert!(changed(change));
+        }
+        for change in [
+            (|s| s.max_items = 99) as fn(&mut Settings),
+            |s| s.max_items = 2001,
+            |s| s.retention_days = 0,
+            |s| s.retention_days = 366,
+            |s| s.paste_delay_ms = 1001,
+        ] {
+            assert!(!changed(change));
+        }
+    }
+
+    #[test]
+    fn settings_are_flat_for_the_frontend() {
+        let dto = AppSettingsDto {
+            settings: Settings::default(),
+            autostart: false,
+            excluded_apps: vec!["keepass.exe".into()],
+        };
+        let json = serde_json::json!({
+            "shortcut": "Alt+V",
+            "theme": "system",
+            "max_items": 1000,
+            "retention_days": 30,
+            "paste_delay_ms": 40,
+            "autostart": false,
+            "excluded_apps": ["keepass.exe"],
+        });
+        assert_eq!(serde_json::to_value(&dto).unwrap(), json);
+        let read: AppSettingsDto = serde_json::from_value(json).unwrap();
+        assert_eq!(read.settings, Settings::default());
+    }
+}

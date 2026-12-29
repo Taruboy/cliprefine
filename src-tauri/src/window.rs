@@ -9,7 +9,8 @@ use tauri::{
 };
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetWindowRect, SetForegroundWindow,
+    GUITHREADINFO, GetForegroundWindow, GetGUIThreadInfo, GetWindowRect, IsChild,
+    SetForegroundWindow,
 };
 
 use crate::dto::Theme;
@@ -102,6 +103,16 @@ fn is_active(app: &AppHandle) -> bool {
     find(app).is_some_and(|window| {
         window.is_visible().unwrap_or(false) && window.hwnd().is_ok_and(|own| own.0 == active.0)
     })
+}
+
+/// Whether the keys go to a window inside `window`, such as the page, and not to `window` itself.
+fn is_focus_inside(window: HWND) -> bool {
+    let mut info = GUITHREADINFO {
+        cbSize: size_of::<GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `info` has its size set, and 0 stands for the thread of the active window.
+    unsafe { GetGUIThreadInfo(0, &mut info).is_ok() && IsChild(window, info.hwndFocus).as_bool() }
 }
 
 /// Opens the popup over the active window, or closes it again. A popup that is visible behind
@@ -197,10 +208,13 @@ pub fn on_event(window: &Window, event: &WindowEvent) {
     match event {
         WindowEvent::Focused(false) => match find(window.app_handle()) {
             // An event from before the popup was opened again, or the focus only left the page.
-            // With the focus back on the page, leaving the popup is noticed later.
+            // With the focus back on the page, leaving the popup is noticed later. A page that has
+            // the focus must not get it again: that sends this same event, over and over.
             Some(popup) if is_active(window.app_handle()) => {
-                let page: &Webview = popup.as_ref();
-                let _ = page.set_focus();
+                if !popup.hwnd().is_ok_and(|own| is_focus_inside(HWND(own.0))) {
+                    let page: &Webview = popup.as_ref();
+                    let _ = page.set_focus();
+                }
             }
             _ if window.state::<Popup>().stays_open() => {}
             _ => hide(window.app_handle()),

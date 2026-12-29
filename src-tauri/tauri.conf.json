@@ -35,7 +35,8 @@
       "nsis": {
         "installMode": "currentUser",
         "languages": ["Korean"],
-        "installerHooks": "installer.nsh"
+        "installerHooks": "installer.nsh",
+        "installerIcon": "icons/icon.ico"
       }
     },
     "icon": [

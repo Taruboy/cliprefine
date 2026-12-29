@@ -1,5 +1,62 @@
 @import "tailwindcss";
 
+:root {
+  color-scheme: light;
+  --ground: #faf9f6;
+  --card: #ffffff;
+  --line: #e6e4dd;
+  --ink: #1e1e1c;
+  --muted: #6e6c65;
+  --removed: #fbe3e0;
+  --removed-ink: #7a2118;
+  --added: #ddf0df;
+  --added-ink: #1d5b2a;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --ground: #18181b;
+    --card: #27272a;
+    --line: #3f3f46;
+    --ink: #f4f4f5;
+    --muted: #a1a1aa;
+    --removed: #4a2326;
+    --removed-ink: #f5c2c0;
+    --added: #1f3d29;
+    --added-ink: #bde8c5;
+  }
+}
+
+@theme inline {
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", "Malgun Gothic", sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, "Malgun Gothic", monospace;
+  --color-ground: var(--ground);
+  --color-card: var(--card);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-removed: var(--removed);
+  --color-removed-ink: var(--removed-ink);
+  --color-added: var(--added);
+  --color-added-ink: var(--added-ink);
+}
+
 body {
-  background: white;
+  overflow: hidden;
+  background: var(--ground);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.5;
+  user-select: none;
+  word-break: keep-all;
+}
+
+* {
+  scrollbar-width: thin;
+}
+
+kbd {
+  font-family: inherit;
+  font-weight: 600;
 }

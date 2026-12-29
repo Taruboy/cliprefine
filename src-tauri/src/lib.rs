@@ -19,7 +19,7 @@ use windows::core::{HSTRING, w};
 
 use crate::core::images;
 use crate::core::watcher::Watcher;
-use crate::state::{AppState, COMPACT, now_ms};
+use crate::state::{AppState, COMPACT, SPOT, now_ms};
 use crate::window::Popup;
 
 /// Added to the command that Windows runs after signing in.
@@ -60,10 +60,12 @@ fn start(app: &App) -> Result<(), String> {
     app.manage(state.clone());
     let settings = state.settings();
     let compact = state.storage().value(COMPACT).ok().flatten();
+    let spot = state.storage().value(SPOT).ok().flatten();
     let popup = app.state::<Popup>();
     popup
         .compact
         .store(compact.unwrap_or(false), Ordering::Relaxed);
+    *popup.spot() = spot;
     if let Err(e) = window::set_theme(app.handle(), settings.theme) {
         eprintln!("the theme could not be applied: {e}");
     }
@@ -141,7 +143,9 @@ pub fn run() {
             commands::paste::get_compact,
             commands::paste::hide_popup,
             commands::paste::keep_open,
+            commands::paste::reset_position,
             commands::paste::set_compact,
+            commands::paste::start_drag,
             commands::refine::get_item_preview,
             commands::settings::count_expired,
             commands::settings::get_settings,

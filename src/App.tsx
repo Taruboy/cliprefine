@@ -1,4 +1,5 @@
 import { useRef, type MouseEvent } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { ActionPalette } from "./components/ActionPalette";
 import { HistoryList } from "./components/HistoryList";
 import { PreviewInspector } from "./components/PreviewInspector";
@@ -18,8 +19,17 @@ export default function App() {
     if (!(event.target instanceof HTMLInputElement)) event.preventDefault();
   }
 
+  // The free parts of the bars move the window, and a double click there puts it back.
+  function onMouseDown(event: MouseEvent) {
+    const { button, detail, target } = event;
+    if (button !== 0 || !(target instanceof Element)) return;
+    if (!target.closest("[data-grip]") || target.closest("button, input")) return;
+    event.preventDefault();
+    invoke(detail === 2 ? "reset_position" : "start_drag").catch(console.error);
+  }
+
   return (
-    <div className="contents" onContextMenu={onContextMenu}>
+    <div className="contents" onContextMenu={onContextMenu} onMouseDown={onMouseDown}>
       {isSettingsOpen ? <SettingsView /> : <Popup />}
     </div>
   );

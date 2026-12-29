@@ -178,7 +178,7 @@ export function SettingsView() {
         run(save);
       }}
     >
-      <header className="flex items-center justify-between border-b border-line px-4">
+      <header data-grip className="flex items-center justify-between border-b border-line px-4">
         <h1 className="text-[15px] font-semibold">설정</h1>
         <button type="button" onClick={close} className="rounded px-1.5 py-0.5 text-xs text-muted hover:text-ink">
           <kbd className="text-ink">Esc</kbd> 닫기

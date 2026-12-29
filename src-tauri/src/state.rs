@@ -11,6 +11,8 @@ use crate::dto::Settings;
 
 /// The key for whether the preview is folded away.
 pub const COMPACT: &str = "compact";
+/// The key of where the user moved the popup.
+pub const SPOT: &str = "spot";
 
 pub struct AppState {
     storage: Mutex<Storage>,

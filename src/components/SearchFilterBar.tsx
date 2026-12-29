@@ -27,7 +27,7 @@ export function SearchFilterBar({ inputRef }: { inputRef: RefObject<HTMLInputEle
   });
   return (
     <>
-      <div className="flex items-center gap-2.5 px-4">
+      <div data-grip className="flex items-center gap-2.5 px-4">
         <Search aria-hidden size={17} className="shrink-0 text-muted" />
         <input
           ref={inputRef}
@@ -46,7 +46,12 @@ export function SearchFilterBar({ inputRef }: { inputRef: RefObject<HTMLInputEle
           className="h-full min-w-0 grow bg-transparent text-[15px] outline-none select-text placeholder:text-muted"
         />
       </div>
-      <div role="group" aria-label="종류" className="flex items-center gap-1 border-b border-line px-3 pb-1.5">
+      <div
+        data-grip
+        role="group"
+        aria-label="종류"
+        className="flex items-center gap-1 border-b border-line px-3 pb-1.5"
+      >
         {FILTERS.map((name, index) => (
           <button
             key={name}

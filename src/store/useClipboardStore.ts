@@ -1,0 +1,310 @@
+import { invoke } from "@tauri-apps/api/core";
+import { create } from "zustand";
+import type { ClipboardItemDto, Filter, ItemPreviewDto, PasteMode, PasteOutcome } from "../types/ipc";
+
+export interface PaletteEntry {
+  id: string;
+  label: string;
+  keys?: string;
+  run: () => void;
+}
+
+interface ClipboardStore {
+  query: string;
+  filter: Filter;
+  items: ClipboardItemDto[];
+  // False until the first results are there, so that nothing is called empty too early.
+  isLoaded: boolean;
+  selectedId: number | null;
+  // Null until it belongs to the chosen item.
+  preview: ItemPreviewDto | null;
+  isRevealed: boolean;
+  isCompact: boolean;
+  isPaused: boolean;
+  // Null while the palette is closed.
+  paletteIndex: number | null;
+  showsNumbers: boolean;
+  message: { kind: "status" | "error"; text: string } | null;
+
+  load(): Promise<void>;
+  loadMore(): void;
+  reset(): void;
+  setQuery(query: string): void;
+  setFilter(filter: Filter): void;
+  select(id: number): void;
+  move(step: 1 | -1): void;
+  paste(mode: PasteMode, index?: number): Promise<void>;
+  togglePin(): Promise<void>;
+  remove(): Promise<void>;
+  toggleReveal(): void;
+  toggleCompact(): void;
+  togglePause(): Promise<void>;
+  togglePalette(): void;
+  runPalette(index?: number): void;
+  escape(): void;
+}
+
+const PAGE = 100;
+// The same as MAX_PAGE in commands/history.rs.
+const MAX_ITEMS = 2000;
+const LOAD_FAILED = "기록을 불러오지 못했습니다.";
+const CONFIRM_DELETE = "고정한 항목입니다. 한 번 더 누르면 삭제합니다.";
+
+const EMPTY = {
+  query: "",
+  filter: "all" as Filter,
+  items: [],
+  isLoaded: false,
+  selectedId: null,
+  preview: null,
+  isRevealed: false,
+  paletteIndex: null,
+  showsNumbers: false,
+  message: null,
+};
+
+const clamp = (index: number, length: number) => Math.max(0, Math.min(index, length - 1));
+
+/** The chosen item, or the nearest one that is left of the old list, the following ones first. */
+function keepChoice(chosen: number, old: ClipboardItemDto[], found: ClipboardItemDto[]) {
+  const index = old.findIndex((item) => item.id === chosen);
+  const nearest = [...old.slice(index), ...old.slice(0, index).reverse()];
+  const left = new Set(found.map((item) => item.id));
+  return nearest.find((item) => left.has(item.id))?.id ?? found[0]?.id ?? null;
+}
+
+export const useClipboardStore = create<ClipboardStore>()((set, get) => {
+  // Each number tells an answer that is still wanted from one that comes too late.
+  let session = 0;
+  let searchNumber = 0;
+  let previewNumber = 0;
+  let search = Promise.resolve();
+  let isSearching = false;
+  let isPasting = false;
+  let limit = PAGE;
+  let hasMore = false;
+  // How far the user moved before the results arrived.
+  let earlySteps = 0;
+
+  const chosen = () => get().items.find((item) => item.id === get().selectedId);
+  const fail = (error: unknown) => set({ message: { kind: "error", text: String(error) } });
+
+  async function runSearch(number: number) {
+    const { query, filter } = get();
+    const requested = limit;
+    try {
+      const args = { text: query, filter, limit: requested, offset: 0 };
+      const found = await invoke<ClipboardItemDto[]>("query_history", args);
+      if (number !== searchNumber) return;
+      const { items, selectedId, message } = get();
+      const id =
+        selectedId === null
+          ? (found[clamp(earlySteps, found.length)]?.id ?? null)
+          : keepChoice(selectedId, items, found);
+      hasMore = found.length >= requested && requested < MAX_ITEMS;
+      set({
+        items: found,
+        isLoaded: true,
+        message: message?.text.startsWith(LOAD_FAILED) ? null : message,
+      });
+      choose(id);
+    } catch (e) {
+      if (number !== searchNumber) return;
+      hasMore = false;
+      choose(null);
+      set({ items: [], isLoaded: true });
+      fail(`${LOAD_FAILED} ${e}`);
+    }
+    isSearching = false;
+    earlySteps = 0;
+  }
+
+  /** Everything that belongs to the previous choice goes with it. */
+  function choose(id: number | null) {
+    if (id === get().selectedId) return;
+    previewNumber += 1;
+    set({ selectedId: id, preview: null, isRevealed: false, paletteIndex: null, message: null });
+    if (id !== null) showPreview(id, false);
+  }
+
+  async function showPreview(id: number, reveal: boolean) {
+    const number = ++previewNumber;
+    try {
+      const preview = await invoke<ItemPreviewDto>("get_item_preview", { id, reveal });
+      if (number === previewNumber) set({ preview, isRevealed: reveal });
+    } catch (e) {
+      if (number === previewNumber) fail(`미리보기를 만들지 못했습니다. ${e}`);
+    }
+  }
+
+  function startSearch(change: { query?: string; filter?: Filter }) {
+    choose(null);
+    set({ ...change, message: null, paletteIndex: null });
+    limit = PAGE;
+    earlySteps = 0;
+    get().load();
+  }
+
+  return {
+    ...EMPTY,
+    isCompact: false,
+    isPaused: false,
+
+    load() {
+      searchNumber += 1;
+      isSearching = true;
+      search = runSearch(searchNumber);
+      return search;
+    },
+
+    loadMore() {
+      if (!hasMore || isSearching) return;
+      limit += PAGE;
+      get().load();
+    },
+
+    reset() {
+      session += 1;
+      searchNumber += 1;
+      previewNumber += 1;
+      search = Promise.resolve();
+      isSearching = false;
+      limit = PAGE;
+      hasMore = false;
+      earlySteps = 0;
+      set(EMPTY);
+    },
+
+    setQuery: (query) => startSearch({ query }),
+    setFilter: (filter) => startSearch({ filter }),
+    select: (id) => choose(id),
+
+    move(step) {
+      const { items, selectedId, paletteIndex } = get();
+      if (paletteIndex !== null) {
+        set({ paletteIndex: clamp(paletteIndex + step, paletteEntries(get()).length) });
+        return;
+      }
+      if (selectedId === null) {
+        if (isSearching) earlySteps = Math.max(0, earlySteps + step);
+        return;
+      }
+      const index = clamp(items.findIndex((item) => item.id === selectedId) + step, items.length);
+      choose(items[index]?.id ?? null);
+      if (index >= items.length - 10) get().loadMore();
+    },
+
+    async paste(mode, index) {
+      if (isPasting) return;
+      isPasting = true;
+      const started = session;
+      try {
+        // Another search may start meanwhile, and only the newest one shows its results.
+        for (let awaited; awaited !== search; ) {
+          awaited = search;
+          await awaited;
+        }
+        if (session !== started) return;
+        const id = index === undefined ? get().selectedId : get().items[index]?.id;
+        if (id === null || id === undefined) return;
+        set({ message: null, paletteIndex: null });
+        const outcome = await invoke<PasteOutcome>("execute_paste", { id, mode });
+        if (outcome === "copied" && session === started) {
+          set({ message: { kind: "status", text: "복사했습니다. 붙여넣을 곳에서 Ctrl+V를 누르세요." } });
+        }
+      } catch (e) {
+        if (session === started) fail(e);
+      } finally {
+        isPasting = false;
+      }
+    },
+
+    async togglePin() {
+      const id = get().selectedId;
+      if (id === null) return;
+      set({ message: null });
+      // The list follows with the next `clipboard:updated`, here and in `remove`.
+      await invoke("toggle_pin", { id }).catch(fail);
+    },
+
+    async remove() {
+      const item = chosen();
+      if (!item) return;
+      if (item.is_pinned && get().message?.text !== CONFIRM_DELETE) {
+        set({ message: { kind: "status", text: CONFIRM_DELETE } });
+        return;
+      }
+      set({ message: null });
+      await invoke("delete_item", { id: item.id }).catch(fail);
+    },
+
+    toggleReveal() {
+      const item = chosen();
+      if (!item?.is_sensitive) return;
+      const reveal = !get().isRevealed;
+      if (!reveal) set({ preview: null, isRevealed: false });
+      showPreview(item.id, reveal);
+    },
+
+    toggleCompact() {
+      const compact = !get().isCompact;
+      set({ isCompact: compact });
+      invoke("set_compact", { compact }).catch(fail);
+    },
+
+    async togglePause() {
+      try {
+        set({ isPaused: await invoke<boolean>("toggle_pause") });
+      } catch (e) {
+        fail(e);
+      }
+    },
+
+    togglePalette() {
+      const { paletteIndex, selectedId } = get();
+      if (paletteIndex !== null) set({ paletteIndex: null });
+      else if (selectedId !== null) set({ paletteIndex: 0 });
+    },
+
+    runPalette(index) {
+      const entry = paletteEntries(get())[index ?? get().paletteIndex ?? 0];
+      if (!entry) return;
+      set({ paletteIndex: null });
+      entry.run();
+    },
+
+    escape() {
+      const { paletteIndex, query, filter } = get();
+      if (paletteIndex !== null) set({ paletteIndex: null });
+      else if (query !== "" || filter !== "all") startSearch({ query: "", filter: "all" });
+      else invoke("hide_popup").catch(fail);
+    },
+  };
+});
+
+/** Empty until the preview is there: the entries must not move while the user chooses one. */
+export function paletteEntries(store: ClipboardStore): PaletteEntry[] {
+  const { preview } = store;
+  const item = store.items.find(({ id }) => id === store.selectedId);
+  if (!item || !preview) return [];
+  const entries: PaletteEntry[] = preview.actions.map(({ id, label, is_default }) => ({
+    id,
+    label,
+    keys: is_default ? "Shift+Enter" : undefined,
+    run: () => store.paste({ type: "Action", action_id: id }),
+  }));
+  if (item.content_type !== "image") {
+    const run = () => store.paste({ type: "PlainText" });
+    entries.push({ id: "plain", label: "텍스트만 붙여넣기", keys: "Ctrl+Enter", run });
+  }
+  entries.push(
+    { id: "copy", label: "복사만 하기", keys: "Ctrl+C", run: () => store.paste({ type: "CopyOnly" }) },
+    { id: "pin", label: item.is_pinned ? "고정 해제" : "고정", keys: "Ctrl+D", run: store.togglePin },
+  );
+  if (item.is_sensitive) {
+    const label = store.isRevealed ? "다시 가리기" : "가려진 부분 보기";
+    entries.push({ id: "reveal", label, keys: "Ctrl+R", run: store.toggleReveal });
+  }
+  entries.push({ id: "delete", label: "삭제", keys: "Delete", run: store.remove });
+  return entries;
+}

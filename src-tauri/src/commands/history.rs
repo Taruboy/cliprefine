@@ -7,7 +7,7 @@ use tauri::{AppHandle, Emitter, State};
 use crate::dto::{ClipboardItemDto, Filter};
 use crate::state::AppState;
 
-const MAX_PAGE: u32 = 200;
+const MAX_PAGE: u32 = 2000;
 
 /// Runs off the main thread, so that a busy database cannot freeze the window.
 #[tauri::command(async)]

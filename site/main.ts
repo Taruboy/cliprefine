@@ -34,11 +34,9 @@ const SCENES: Record<string, Scene> = {
     before: "안녕하세요, 이번 주 회의 안내예요.\n\n",
     names: newest("pdf"),
     async play(stage) {
-      await stage.open(0);
-      await stage.wait(700);
-      stage.step(1);
-      await stage.wait(2600);
-      await stage.press("Shift+Enter", 2);
+      await stage.open();
+      await stage.wait(3300);
+      await stage.press("Shift+Enter");
       await stage.wait(3600);
     },
   },
@@ -51,11 +49,11 @@ const SCENES: Record<string, Scene> = {
     async play(stage) {
       await stage.open();
       await stage.wait(1300);
-      await stage.press("Tab", 0);
+      await stage.press("Tab");
       await stage.wait(1300);
-      await stage.press("ArrowDown", 1);
+      await stage.press("ArrowDown");
       await stage.wait(1300);
-      await stage.press("Enter", 2);
+      await stage.press("Enter");
       await stage.wait(3200);
     },
   },
@@ -64,15 +62,14 @@ const SCENES: Record<string, Scene> = {
     before: "회의실은 어디에서 예약해요?\n\n",
     names: HISTORY,
     async play(stage) {
-      await stage.open(0);
+      await stage.open();
       await stage.wait(1200);
-      stage.step(1);
       for (const query of ["예", "예약"]) {
         stage.type(query);
         await stage.wait(450);
       }
       await stage.wait(1500);
-      await stage.press("Enter", 2);
+      await stage.press("Enter");
       await stage.wait(3200);
     },
   },
@@ -81,11 +78,11 @@ const SCENES: Record<string, Scene> = {
     before: "스테이징 서버에 접속해서 확인하기\n",
     names: newest("secret"),
     async play(stage) {
-      await stage.open(0);
+      await stage.open();
       await stage.wait(2400);
-      await stage.press("Ctrl+R", 1);
+      await stage.press("Ctrl+R");
       await stage.wait(2400);
-      await stage.press("Ctrl+R", 2);
+      await stage.press("Ctrl+R");
       await stage.wait(2400);
     },
   },
@@ -111,9 +108,8 @@ class Stage {
   private readonly canvas = element("div", "canvas");
   private readonly pasted = element("span", "pasted");
   private readonly keys = element("p", "keys");
-  private readonly toggle = element("button", "toggle") as HTMLButtonElement;
+  private readonly toggle = element("button", "sl-btn sl-btn--small toggle") as HTMLButtonElement;
   private readonly frame = document.createElement("iframe");
-  private readonly steps: Element[];
   private isVisible = false;
   private run = 0;
 
@@ -121,7 +117,6 @@ class Stage {
     private readonly root: HTMLElement,
     private readonly scene: Scene,
   ) {
-    this.steps = [...(root.closest(".feature")?.querySelectorAll(".steps li") ?? [])];
     const editor = element("div", scene.isCode ? "editor code" : "editor");
     const page = element("p", "page", scene.before);
     page.append(this.pasted, element("span", "caret"), scene.after ?? "");
@@ -175,7 +170,6 @@ class Stage {
 
   /** Starts over whenever the demo comes into view, and stops when it leaves. */
   update() {
-    this.toggle.classList.toggle("is-paused", isPaused);
     this.toggle.textContent = isPaused ? "재생" : "멈춤";
     this.toggle.setAttribute("aria-label", `${this.root.getAttribute("aria-label")} ${this.toggle.textContent}`);
     this.run += 1;
@@ -198,7 +192,6 @@ class Stage {
     this.canvas.classList.remove("is-open", "has-pasted");
     this.pasted.textContent = "";
     this.keys.replaceChildren();
-    this.step(-1);
   }
 
   async wait(milliseconds: number) {
@@ -207,16 +200,11 @@ class Stage {
     if (run !== this.run) throw new Stopped();
   }
 
-  step(index: number) {
-    this.steps.forEach((step, at) => step.classList.toggle("is-now", at === index));
-  }
-
   private show(keys: string) {
     this.keys.replaceChildren(...keys.split("+").map((key) => element("kbd", "", KEY_NAMES[key] ?? key)));
   }
 
-  async open(step?: number) {
-    if (step !== undefined) this.step(step);
+  async open() {
     this.show("Alt+V");
     this.popup?.open(this.scene.names);
     await this.wait(250);
@@ -228,8 +216,7 @@ class Stage {
     this.popup?.type(query);
   }
 
-  async press(keys: string, step?: number) {
-    if (step !== undefined) this.step(step);
+  async press(keys: string) {
     this.show(keys);
     await this.wait(350);
     this.popup?.press(keys);
@@ -251,17 +238,22 @@ function showChanges(list: HTMLElement) {
   ];
   for (const [name, label] of rows) {
     const { preview } = samples[name];
-    const before = element("dd", "before");
-    const after = element("dd", "after", preview.default_refined_text ?? "");
+    const before = element("p", "before");
     for (const { kind, text } of preview.diff_segments as DiffSegment[]) {
       if (kind === "insert") continue;
       before.append(kind === "delete" ? element("del", "", text) : text);
     }
-    const row = element("div", "");
-    row.append(element("dt", "", label), before, after);
+    const row = element("li", "sl-row change-row");
+    row.append(element("h3", "sl-t-lg", label), before, element("p", "after", preview.default_refined_text ?? ""));
     list.append(row);
   }
 }
 
-const changes = document.getElementById("changes");
+const changes = document.getElementById("change-list");
 if (changes) showChanges(changes);
+
+// The menu covers the section that one of its links leads to.
+const menu = document.getElementById("menu");
+menu?.addEventListener("click", ({ target }) => {
+  if ((target as Element).closest("a")) menu.hidePopover();
+});

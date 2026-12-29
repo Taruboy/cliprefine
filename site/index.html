@@ -3,8 +3,9 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="light" />
-    <meta name="theme-color" content="#1d5b2a" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f5f5f4" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0d2e30" media="(prefers-color-scheme: dark)" />
     <title>ClipRefine: 복사한 글을 다듬어서 붙여넣는 Windows 클립보드</title>
     <meta
       name="description"
@@ -15,137 +16,268 @@
     <meta property="og:description" content="복사한 글을 다듬어서 붙여넣는 Windows 클립보드" />
     <meta property="og:url" content="https://taruboy.github.io/cliprefine/" />
     <meta property="og:image" content="https://taruboy.github.io/cliprefine/og.png" />
-    <link rel="icon" type="image/svg+xml" href="../src-tauri/icons/icon.svg" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="stylesheet" href="./style.css" />
   </head>
-  <body>
+  <body class="sl-page">
     <a class="skip" href="#main">본문으로 가기</a>
-    <header class="hero">
-      <nav class="wrap bar" aria-label="주요 링크">
-        <a class="brand" href="./"><img src="../src-tauri/icons/icon.svg" alt="" width="32" height="32" />ClipRefine</a>
-        <a href="https://github.com/Taruboy/cliprefine">GitHub</a>
-      </nav>
-      <div class="wrap intro">
-        <h1>복사한 글을<br /><span class="change"><del>그대로</del> <ins>다듬어서</ins></span> 붙여넣기</h1>
-        <div class="pitch">
-          <p>
-            <kbd>Alt+V</kbd>를 누르면 전에 복사한 것이 모두 나와요. 링크의 추적 정보나 어긋난 줄바꿈은 지우고, 쓰던 창에
-            바로 붙여넣어요.
-          </p>
-          <p class="actions">
-            <a class="button" href="https://github.com/Taruboy/cliprefine/releases/latest">Windows용 내려받기</a>
-          </p>
-          <p class="note">무료예요. Windows 10과 11(64비트)에서 쓸 수 있고, 화면은 한국어예요.</p>
+
+    <header class="sl-nav">
+      <div class="sl-nav__in">
+        <a class="sl-brand brand" href="./"><img src="/icon.svg" alt="" width="36" height="36" />ClipRefine</a>
+        <nav class="sl-nav__links" aria-label="주 메뉴">
+          <a href="#features">기능</a>
+          <a href="#changes">다듬기</a>
+          <a href="#privacy">개인정보</a>
+          <a href="#install">설치</a>
+        </nav>
+        <div class="sl-nav__end">
+          <a class="sl-btn sl-nav__cta" href="https://github.com/Taruboy/cliprefine">GitHub</a>
+          <button class="sl-icon-btn sl-nav__toggle" type="button" popovertarget="menu" aria-label="메뉴 열기">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8h16M4 16h16" /></svg>
+          </button>
         </div>
-      </div>
-      <div class="wrap">
-        <div class="stage" data-scene="url" role="group" aria-label="데모: 링크에서 추적 정보를 지우고 붙여넣기"></div>
       </div>
     </header>
+    <div class="sl-menu" id="menu" popover>
+      <div class="sl-menu__head">
+        <a class="sl-brand brand" href="./"><img src="/icon.svg" alt="" width="36" height="36" />ClipRefine</a>
+        <button class="sl-icon-btn" type="button" popovertarget="menu" popovertargetaction="hide" aria-label="메뉴 닫기">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
+      </div>
+      <nav class="sl-menu__links" aria-label="주 메뉴">
+        <a href="#features">기능</a>
+        <a href="#changes">다듬기</a>
+        <a href="#privacy">개인정보</a>
+        <a href="#install">설치</a>
+      </nav>
+      <div class="sl-menu__foot">
+        <a class="sl-btn" href="https://github.com/Taruboy/cliprefine">GitHub</a>
+        <a class="sl-btn sl-btn--primary" href="https://github.com/Taruboy/cliprefine/releases/latest">내려받기</a>
+      </div>
+    </div>
 
     <main id="main">
-      <section class="wrap feature">
-        <div class="text">
-          <h2>PDF에서 복사한 글을 한 문단으로</h2>
-          <p>줄 끝마다 끊긴 글을 이어 줘요. 붙여넣기 전에 어디가 바뀌는지 먼저 보여 줘요.</p>
-          <ol class="steps">
-            <li><kbd>Alt+V</kbd>로 열어요</li>
-            <li>바뀌는 부분을 확인해요</li>
-            <li><kbd>Shift+Enter</kbd>로 다듬어서 붙여넣어요</li>
-          </ol>
+      <div class="sl-wrap">
+        <section class="sl-hero">
+          <div class="sl-hero__copy">
+            <h1 class="sl-h-2xl">복사한 글을 <span class="change"><del>그대로</del> <ins>다듬어서</ins></span> 붙여넣기</h1>
+            <div class="sl-hero__lead">
+              <p class="sl-h-xs sl-muted">전에 복사한 것을 찾고, 추적 정보나 어긋난 줄바꿈을 지워서 쓰던 창에 바로 붙여넣어요.</p>
+              <div class="sl-actions">
+                <a class="sl-btn sl-btn--primary" href="https://github.com/Taruboy/cliprefine/releases/latest">Windows용 내려받기</a>
+              </div>
+              <p class="sl-t-sm sl-muted">무료예요. Windows 10과 11(64비트)에서 쓸 수 있고, 화면은 한국어예요.</p>
+            </div>
+          </div>
+          <div class="shots">
+            <div class="sl-media stage stage--wide" data-scene="url" style="--c: var(--fern)" role="group" aria-label="데모: 링크에서 추적 정보를 지우고 붙여넣기">
+              <svg viewBox="0 0 240 170" preserveAspectRatio="none" aria-hidden="true">
+                <path d="M0 126L240 62V170H0z" style="fill: var(--aqua)" />
+                <path d="M0 170L240 118V170z" style="fill: var(--gold)" />
+              </svg>
+            </div>
+            <div class="sl-media" style="--c: var(--orange)">
+              <svg viewBox="0 0 240 200" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+                <rect x="26" y="58" width="106" height="84" rx="20" style="fill: var(--on-bright)" />
+                <rect x="142" y="58" width="72" height="84" rx="20" style="fill: var(--white)" />
+                <text x="79" y="114" text-anchor="middle" style="font: 600 40px var(--font-sans); fill: var(--white)">Alt</text>
+                <text x="178" y="114" text-anchor="middle" style="font: 600 40px var(--font-sans); fill: var(--on-bright)">V</text>
+              </svg>
+            </div>
+            <div class="sl-media" style="--c: var(--lavender)">
+              <svg viewBox="0 0 240 200" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+                <rect x="30" y="50" width="76" height="28" rx="8" style="fill: var(--white)" />
+                <rect x="114" y="50" width="96" height="28" rx="8" style="fill: var(--violet)" />
+                <path d="M106 64H218" style="stroke: var(--orange); stroke-width: 6; stroke-linecap: round" />
+                <rect x="30" y="86" width="120" height="28" rx="8" style="fill: var(--white)" />
+                <rect x="158" y="86" width="52" height="28" rx="8" style="fill: var(--violet)" />
+                <path d="M150 100H218" style="stroke: var(--orange); stroke-width: 6; stroke-linecap: round" />
+                <rect x="30" y="122" width="180" height="28" rx="8" style="fill: var(--gold)" />
+              </svg>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <section class="sl-section" id="features">
+        <div class="sl-wrap">
+          <div class="sl-stack">
+            <div class="sl-head">
+              <h2 class="sl-h-xl">손은 키보드에 둔 채로</h2>
+              <p class="sl-t-md sl-muted">아래 화면은 실제 앱에 예시 글을 넣은 거예요.</p>
+            </div>
+            <div class="sl-grid">
+              <article class="sl-card">
+                <div class="sl-card__in">
+                  <div class="sl-media stage" data-scene="pdf" style="--c: var(--lavender)" role="group" aria-label="데모: 줄바꿈이 어긋난 글을 한 문단으로 붙여넣기"></div>
+                  <div class="sl-card__copy">
+                    <h3 class="sl-h-md">끊긴 줄을 한 문단으로</h3>
+                    <p class="sl-t-md">PDF에서 복사한 글을 이어 줘요. 어디가 바뀌는지 먼저 보고 <kbd>Shift+Enter</kbd>로 붙여넣어요.</p>
+                  </div>
+                </div>
+              </article>
+              <article class="sl-card">
+                <div class="sl-card__in">
+                  <div class="sl-media stage" data-scene="color" style="--c: var(--gold)" role="group" aria-label="데모: 색상 코드를 HSL로 바꿔 붙여넣기"></div>
+                  <div class="sl-card__copy">
+                    <h3 class="sl-h-md">필요한 모양으로 골라서</h3>
+                    <p class="sl-t-md"><kbd>Tab</kbd>을 누르면 할 수 있는 작업만 나와요. 색상은 HSL로, 링크는 마크다운으로 바꿔요.</p>
+                  </div>
+                </div>
+              </article>
+              <article class="sl-card">
+                <div class="sl-card__in">
+                  <div class="sl-media stage" data-scene="search" style="--c: var(--aqua)" role="group" aria-label="데모: 두 글자를 입력해 예전에 복사한 글 찾기"></div>
+                  <div class="sl-card__copy">
+                    <h3 class="sl-h-md">기억나는 두 글자로 찾기</h3>
+                    <p class="sl-t-md"><kbd>Alt+V</kbd>로 열고 바로 입력해요. 자주 쓰는 것은 <kbd>Ctrl+D</kbd>로 맨 위에 고정해요.</p>
+                  </div>
+                </div>
+              </article>
+              <article class="sl-card">
+                <div class="sl-card__in">
+                  <div class="sl-media stage" data-scene="secret" style="--c: var(--purple)" role="group" aria-label="데모: 가려진 비밀번호를 잠깐 보기"></div>
+                  <div class="sl-card__copy">
+                    <h3 class="sl-h-md">비밀번호는 가려서</h3>
+                    <p class="sl-t-md">비밀번호와 API 키를 알아보고 가려요. <kbd>Ctrl+R</kbd>로 잠깐 볼 수 있어요.</p>
+                  </div>
+                </div>
+              </article>
+            </div>
+          </div>
         </div>
-        <div class="stage" data-scene="pdf" role="group" aria-label="데모: 줄바꿈이 어긋난 글을 한 문단으로 붙여넣기"></div>
       </section>
 
-      <section class="wrap feature">
-        <div class="text">
-          <h2>필요한 모양으로 골라서</h2>
-          <p>색상 코드는 RGB나 HSL로, 링크는 마크다운으로 바꿔요. 할 수 있는 작업만 목록에 나와서 외울 것이 없어요.</p>
-          <ol class="steps">
-            <li><kbd>Tab</kbd>으로 작업 목록을 열어요</li>
-            <li>화살표로 골라요</li>
-            <li><kbd>Enter</kbd>로 붙여넣어요</li>
-          </ol>
-        </div>
-        <div class="stage" data-scene="color" role="group" aria-label="데모: 색상 코드를 HSL로 바꿔 붙여넣기"></div>
-      </section>
-
-      <section class="wrap feature">
-        <div class="text">
-          <h2>기억나는 몇 글자로 찾기</h2>
-          <p>열자마자 입력하면 바로 찾아요. 자주 쓰는 것은 <kbd>Ctrl+D</kbd>로 맨 위에 고정할 수 있어요.</p>
-          <ol class="steps">
-            <li><kbd>Alt+V</kbd>로 열어요</li>
-            <li>찾을 글자를 입력해요</li>
-            <li><kbd>Enter</kbd>로 원본을 붙여넣어요</li>
-          </ol>
-        </div>
-        <div class="stage" data-scene="search" role="group" aria-label="데모: 두 글자를 입력해 예전에 복사한 글 찾기"></div>
-      </section>
-
-      <section class="wrap feature">
-        <div class="text">
-          <h2>비밀번호는 가려서</h2>
-          <p>비밀번호와 API 키를 알아보고 목록에서 가려요. 붙여넣을 때는 원래 내용이 들어가요.</p>
-          <ol class="steps">
-            <li>가려진 채로 보여요</li>
-            <li><kbd>Ctrl+R</kbd>로 잠깐 볼 수 있어요</li>
-            <li>한 번 더 누르면 다시 가려요</li>
-          </ol>
-        </div>
-        <div class="stage" data-scene="secret" role="group" aria-label="데모: 가려진 비밀번호를 잠깐 보기"></div>
-      </section>
-
-      <section class="changes">
-        <div class="wrap">
-          <h2>무엇을 복사했는지에 따라 이렇게 바꿔요</h2>
-          <p>실제 앱이 만든 결과예요.</p>
-          <dl id="changes"></dl>
+      <section class="sl-section" id="changes">
+        <div class="sl-wrap">
+          <div class="sl-split">
+            <div class="sl-split__copy">
+              <h2 class="sl-h-md">무엇을 복사했는지 알아보고 거기에 맞게 다듬어요</h2>
+              <p class="sl-t-md sl-muted">원본은 그대로 남아 있어서 언제든 다시 쓸 수 있어요.</p>
+              <div class="sl-media" style="--c: var(--fern)">
+                <svg viewBox="0 0 240 240" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+                  <rect x="58" y="42" width="124" height="164" rx="18" style="fill: var(--gold)" />
+                  <rect x="70" y="58" width="100" height="136" rx="10" style="fill: var(--white)" />
+                  <rect x="92" y="30" width="56" height="28" rx="12" style="fill: var(--orange)" />
+                  <rect x="82" y="78" width="76" height="14" rx="5" style="fill: var(--on-bright)" />
+                  <rect x="82" y="102" width="30" height="14" rx="5" style="fill: var(--on-bright)" />
+                  <rect x="118" y="102" width="40" height="14" rx="5" style="fill: var(--lavender)" />
+                  <path d="M112 109H164" style="stroke: var(--orange); stroke-width: 4; stroke-linecap: round" />
+                  <rect x="82" y="126" width="58" height="14" rx="5" style="fill: var(--on-bright)" />
+                  <rect x="82" y="158" width="76" height="22" rx="7" style="fill: var(--aqua)" />
+                </svg>
+              </div>
+            </div>
+            <div class="sl-split__body"><ul class="sl-rows" id="change-list"></ul></div>
+          </div>
         </div>
       </section>
 
-      <section class="wrap privacy">
-        <h2>복사한 내용은 이&nbsp;PC에만 있어요</h2>
-        <ul>
-          <li><strong>보내지 않아요.</strong> 앱에 복사한 내용을 인터넷으로 보내는 기능이 없어요. 계정도 필요 없어요.</li>
-          <li><strong>암호화해서 저장해요.</strong> 기록 파일은 내 Windows 계정으로만 열 수 있어요.</li>
-          <li>
-            <strong>저장하지 않을 앱을 정할 수 있어요.</strong> 비밀번호 관리자가 민감하다고 표시한 내용은 처음부터 저장하지
-            않아요.
-          </li>
-          <li>
-            <strong>모두 알아보지는 못해요.</strong> 평범한 단어로만 된 비밀번호는 가려지지 않을 수 있어요. 이런 앱은 제외
-            목록에 넣어 주세요.
-          </li>
-        </ul>
+      <section class="sl-section" id="privacy">
+        <div class="sl-wrap">
+          <div class="sl-stack">
+            <h2 class="sl-h-xl">복사한 내용은 이&nbsp;PC에만 있어요</h2>
+            <div class="sl-panel" style="--c: var(--aqua)">
+              <div class="sl-panel__in">
+                <ul class="sl-grid sl-grid--tiles notes">
+                  <li>
+                    <h3 class="sl-t-lg">보내지 않아요</h3>
+                    <p class="sl-t-md sl-muted">복사한 내용을 인터넷으로 보내는 기능이 없어요. 계정도 필요 없어요.</p>
+                  </li>
+                  <li>
+                    <h3 class="sl-t-lg">암호화해서 저장해요</h3>
+                    <p class="sl-t-md sl-muted">기록 파일은 내 Windows 계정으로만 열 수 있어요.</p>
+                  </li>
+                  <li>
+                    <h3 class="sl-t-lg">안 남길 앱을 골라요</h3>
+                    <p class="sl-t-md sl-muted">고른 앱에서 복사한 것과 비밀번호 관리자가 민감하다고 표시한 것은 저장하지 않아요.</p>
+                  </li>
+                  <li>
+                    <h3 class="sl-t-lg">다 알아보지는 못해요</h3>
+                    <p class="sl-t-md sl-muted">평범한 단어로 된 비밀번호는 안 가려질 수 있어요. 그런 앱은 저장에서 빼 주세요.</p>
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
       </section>
 
-      <section class="install">
-        <div class="wrap">
-          <h2>설치하기</h2>
-          <ol>
-            <li>
-              <a href="https://github.com/Taruboy/cliprefine/releases/latest">최신 버전</a>에서
-              <code>x64-setup.exe</code>로 끝나는 파일을 받아 실행해요.
-            </li>
-            <li>
-              ‘Windows의 PC 보호’ 창이 뜨면 <b>추가 정보</b>를 누르고 <b>실행</b>을 눌러요. 아직 코드 서명을 하지 않아서 나오는
-              창이에요.
-            </li>
-            <li>아무 글이나 복사하고 <kbd>Alt+V</kbd>를 눌러요.</li>
-          </ol>
-          <a class="button" href="https://github.com/Taruboy/cliprefine/releases/latest">Windows용 내려받기</a>
+      <section class="sl-section" id="install">
+        <div class="sl-wrap">
+          <div class="sl-stack">
+            <h2 class="sl-h-xl">설치는 세 단계예요</h2>
+            <ol class="sl-grid install">
+              <li>
+                <span class="sl-h-xl" aria-hidden="true">1</span>
+                <p class="sl-h-xs"><a href="https://github.com/Taruboy/cliprefine/releases/latest">최신 버전</a>에서 <code>x64-setup.exe</code>로 끝나는 파일을 받아 실행해요.</p>
+              </li>
+              <li>
+                <span class="sl-h-xl" aria-hidden="true">2</span>
+                <p class="sl-h-xs">‘Windows의 PC 보호’ 창이 뜨면 <b>추가 정보</b>, <b>실행</b>을 차례로 눌러요. 아직 코드 서명이 없어서 나와요.</p>
+              </li>
+              <li>
+                <span class="sl-h-xl" aria-hidden="true">3</span>
+                <p class="sl-h-xs">아무 글이나 복사하고 <kbd>Alt+V</kbd>를 눌러요.</p>
+              </li>
+            </ol>
+          </div>
         </div>
       </section>
     </main>
 
-    <footer class="wrap">
-      <p>MIT 라이선스로 공개한 오픈소스예요.</p>
-      <p>
-        <a href="https://github.com/Taruboy/cliprefine">소스 코드</a>
-        <a href="https://github.com/Taruboy/cliprefine/issues">문제 알리기</a>
-      </p>
-    </footer>
+    <div class="sl-band">
+      <svg class="sl-planes" viewBox="0 0 1440 640" preserveAspectRatio="none" aria-hidden="true">
+        <path class="a" d="M0 300L1440 0V640H0z" />
+        <path class="b" d="M0 520L1440 130V640H0z" />
+        <path class="c" d="M0 610L1440 250V640H0z" />
+        <path class="d" d="M260 640L1440 330V640z" />
+        <path class="e" d="M820 640L1440 480V640z" />
+      </svg>
+      <div class="sl-wrap">
+        <div class="sl-band__copy">
+          <h2 class="sl-h-xl">다음 붙여넣기부터 다듬어 보세요</h2>
+          <p class="sl-h-xs">관리자 권한도 회원 가입도 필요 없어요.</p>
+          <a class="sl-btn sl-btn--brand" href="https://github.com/Taruboy/cliprefine/releases/latest">Windows용 내려받기</a>
+        </div>
+        <footer class="sl-foot">
+          <div class="sl-foot__in">
+            <nav class="sl-foot__cols" aria-label="하단 메뉴">
+              <div>
+                <h3>둘러보기</h3>
+                <ul>
+                  <li><a href="#features">기능</a></li>
+                  <li><a href="#changes">다듬기</a></li>
+                  <li><a href="#privacy">개인정보</a></li>
+                </ul>
+              </div>
+              <div>
+                <h3>쓰는 법</h3>
+                <ul>
+                  <li><a href="#install">설치</a></li>
+                  <li><a href="https://github.com/Taruboy/cliprefine#단축키">단축키</a></li>
+                  <li><a href="https://github.com/Taruboy/cliprefine/blob/main/README.en.md" lang="en">English</a></li>
+                </ul>
+              </div>
+              <div>
+                <h3>오픈소스</h3>
+                <ul>
+                  <li><a href="https://github.com/Taruboy/cliprefine">소스 코드</a></li>
+                  <li><a href="https://github.com/Taruboy/cliprefine/issues">문제 알리기</a></li>
+                  <li><a href="https://github.com/Taruboy/cliprefine/releases">업데이트 내역</a></li>
+                </ul>
+              </div>
+            </nav>
+            <div class="sl-foot__base sl-t-sm">
+              <span>© 2026 Taruboy</span>
+              <nav aria-label="라이선스"><a href="https://github.com/Taruboy/cliprefine/blob/main/LICENSE">MIT 라이선스</a></nav>
+            </div>
+          </div>
+        </footer>
+      </div>
+    </div>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>

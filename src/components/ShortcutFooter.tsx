@@ -24,7 +24,7 @@ export function ShortcutFooter() {
   // There is not enough room for everything beside the list alone.
   const showsHints = !message && !(isCompact && isPaused);
   return (
-    <footer className="flex items-center gap-4 border-t border-line px-4 text-xs text-muted">
+    <footer data-grip className="flex items-center gap-4 border-t border-line px-4 text-xs text-muted">
       {message && (
         <p
           role={message.kind === "error" ? "alert" : "status"}

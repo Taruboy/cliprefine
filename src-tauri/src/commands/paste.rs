@@ -1,4 +1,4 @@
-//! Commands for pasting an item, and for folding and closing the popup.
+//! Commands for pasting an item, and for moving, folding and closing the popup.
 
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, PoisonError, TryLockError};
@@ -96,6 +96,17 @@ pub fn set_compact(
 #[tauri::command]
 pub fn get_compact(popup: State<'_, Popup>) -> Result<bool, String> {
     Ok(popup.compact.load(Ordering::Relaxed))
+}
+
+/// Not `async`: the mouse button is still down, and the window must follow it at once.
+#[tauri::command]
+pub fn start_drag(app: AppHandle) -> Result<(), String> {
+    window::start_drag(&app).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn reset_position(app: AppHandle) -> Result<(), String> {
+    window::reset_position(&app).map_err(|e| e.to_string())
 }
 
 /// Keeps the popup open while another window is used, until it is closed or opened again.

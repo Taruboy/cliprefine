@@ -1,7 +1,7 @@
 //! The popup: where it appears, and which window gets the focus back.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use tauri::{
     AppHandle, Emitter, Manager, Monitor, PhysicalPosition, PhysicalRect, PhysicalSize, Webview,
@@ -14,6 +14,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::dto::Theme;
+use crate::state::{AppState, SPOT, now_ms};
 
 const LABEL: &str = "main";
 // The same size as in tauri.conf.json.
@@ -32,12 +33,19 @@ struct Session {
     target: Option<isize>,
 }
 
+/// Where the user moved the popup: how far to the right and down in the room that it has on a
+/// screen, each from 0 to 1. So it fits on every screen.
+type Spot = (f64, f64);
+
 #[derive(Default)]
 pub struct Popup {
     session: Mutex<Session>,
     /// Held while an item is being pasted, so that a second press cannot paste it twice.
     pub pasting: Mutex<()>,
     pub compact: AtomicBool,
+    spot: Mutex<Option<Spot>>,
+    /// Whether the user has moved the popup since the app placed it.
+    is_dragged: AtomicBool,
     /// Whether the popup stays when another window is chosen, as the settings do.
     keeps_open: AtomicBool,
 }
@@ -62,6 +70,10 @@ impl Popup {
         } else {
             WIDTH
         }
+    }
+
+    pub fn spot(&self) -> MutexGuard<'_, Option<Spot>> {
+        self.spot.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub fn is_current(&self, number: u64) -> bool {
@@ -173,6 +185,52 @@ pub fn set_compact(app: &AppHandle, compact: bool) -> tauri::Result<()> {
     app.state::<Popup>()
         .compact
         .store(compact, Ordering::Relaxed);
+    place_again(app)
+}
+
+/// The popup follows the mouse until the button is released.
+pub fn start_drag(app: &AppHandle) -> tauri::Result<()> {
+    let window = find(app).ok_or(tauri::Error::WindowNotFound)?;
+    app.state::<Popup>()
+        .is_dragged
+        .store(true, Ordering::Relaxed);
+    window.start_dragging()
+}
+
+/// Back to where the popup was before it was ever moved.
+pub fn reset_position(app: &AppHandle) -> tauri::Result<()> {
+    *app.state::<Popup>().spot() = None;
+    save_spot(app);
+    place_again(app)
+}
+
+/// Notes where the popup is while the user moves it.
+fn follow_drag(app: &AppHandle) -> tauri::Result<()> {
+    let popup = app.state::<Popup>();
+    if !popup.is_dragged.load(Ordering::Relaxed) {
+        return Ok(());
+    }
+    let window = find(app).ok_or(tauri::Error::WindowNotFound)?;
+    if let Some(monitor) = window.current_monitor()? {
+        let (position, size) = (window.inner_position()?, window.inner_size()?);
+        *popup.spot() = Some(spot(monitor.work_area(), position, size));
+    }
+    Ok(())
+}
+
+fn save_spot(app: &AppHandle) {
+    let popup = app.state::<Popup>();
+    popup.is_dragged.store(false, Ordering::Relaxed);
+    let spot = *popup.spot();
+    // Only the next start would miss it.
+    let state = app.state::<Arc<AppState>>();
+    if let Err(e) = state.storage().set_value(SPOT, &spot, now_ms()) {
+        eprintln!("the place of the popup was not saved: {e}");
+    }
+}
+
+/// On the screen where it is, after something about it changed.
+fn place_again(app: &AppHandle) -> tauri::Result<()> {
     let window = find(app).ok_or(tauri::Error::WindowNotFound)?;
     match window.current_monitor()? {
         Some(monitor) => place(app, &window, &monitor),
@@ -183,9 +241,23 @@ pub fn set_compact(app: &AppHandle, compact: bool) -> tauri::Result<()> {
 
 /// Moves first: Windows changes the size on the way to a screen with another scale.
 fn place(app: &AppHandle, window: &WebviewWindow, monitor: &Monitor) -> tauri::Result<()> {
-    let width = app.state::<Popup>().width();
-    let bounds = bounds(monitor.work_area(), monitor.scale_factor(), width);
-    window.set_position(bounds.position)?;
+    let popup = app.state::<Popup>();
+    if popup.is_dragged.load(Ordering::Relaxed) {
+        save_spot(app);
+    }
+    let spot = *popup.spot();
+    let bounds = bounds(
+        monitor.work_area(),
+        monitor.scale_factor(),
+        popup.width(),
+        spot,
+    );
+    // Windows adds a border that cannot be seen, and counts it as a part of the window.
+    let (inner, outer) = (window.inner_position()?, window.outer_position()?);
+    window.set_position(PhysicalPosition::new(
+        bounds.position.x - (inner.x - outer.x),
+        bounds.position.y - (inner.y - outer.y),
+    ))?;
     window.set_size(bounds.size)
 }
 
@@ -207,6 +279,9 @@ pub fn hide(app: &AppHandle) {
         // The page must not keep what it showed, or the next opening would start with it.
         let _ = window.emit("popup:hidden", ());
     }
+    if app.state::<Popup>().is_dragged.load(Ordering::Relaxed) {
+        save_spot(app);
+    }
 }
 
 /// The app lives in the tray, so its window is only ever hidden.
@@ -225,6 +300,11 @@ pub fn on_event(window: &Window, event: &WindowEvent) {
             _ if window.state::<Popup>().stays_open() => {}
             _ => hide(window.app_handle()),
         },
+        WindowEvent::Moved(_) => {
+            if let Err(e) = follow_drag(window.app_handle()) {
+                eprintln!("the place of the popup is unknown: {e}");
+            }
+        }
         WindowEvent::CloseRequested { api, .. } => {
             api.prevent_close();
             dismiss(window.app_handle());
@@ -253,16 +333,46 @@ fn center(window: HWND) -> Option<(f64, f64)> {
     Some((middle(rect.left, rect.right), middle(rect.top, rect.bottom)))
 }
 
-/// Centered, with its top at 23% of the height, or higher when it would not fit below that.
-/// Never larger than the screen's free area.
-fn bounds(area: &PhysicalRect<i32, u32>, scale: f64, width: f64) -> PhysicalRect<i32, u32> {
+fn spot(
+    area: &PhysicalRect<i32, u32>,
+    position: PhysicalPosition<i32>,
+    size: PhysicalSize<u32>,
+) -> Spot {
+    let share = |offset: i32, room: u32| match room {
+        0 => 0.0,
+        _ => (f64::from(offset) / f64::from(room)).clamp(0.0, 1.0),
+    };
+    (
+        share(
+            position.x - area.position.x,
+            area.size.width.saturating_sub(size.width),
+        ),
+        share(
+            position.y - area.position.y,
+            area.size.height.saturating_sub(size.height),
+        ),
+    )
+}
+
+/// Where the user moved it. Otherwise centered, with its top at 23% of the height, or higher when
+/// it would not fit below that. Never larger than the screen's free area.
+fn bounds(
+    area: &PhysicalRect<i32, u32>,
+    scale: f64,
+    width: f64,
+    spot: Option<Spot>,
+) -> PhysicalRect<i32, u32> {
     let free = area.size;
     let size = PhysicalSize::new(
         ((width * scale) as u32).min(free.width),
         ((HEIGHT * scale) as u32).min(free.height),
     );
-    let left = (free.width - size.width) / 2;
-    let top = (free.height * 23 / 100).min(free.height - size.height);
+    let (right, down) = (free.width - size.width, free.height - size.height);
+    let part = |room: u32, share: f64| (f64::from(room) * share).round() as u32;
+    let (left, top) = match spot {
+        Some((x, y)) => (part(right, x), part(down, y)),
+        None => (right / 2, (free.height * 23 / 100).min(down)),
+    };
     PhysicalRect {
         position: PhysicalPosition::new(
             area.position.x + left as i32,
@@ -322,9 +432,39 @@ mod tests {
             (area(0, 0, 1080, 1872), 1.75, 680.0, (0, 430, 1080, 805)),
             (full_hd, 1.0, 380.0, (770, 237, 380, 460)),
         ] {
-            let PhysicalRect { position, size } = bounds(&area, scale, width);
+            let PhysicalRect { position, size } = bounds(&area, scale, width, None);
             let found = (position.x, position.y, size.width, size.height);
             assert_eq!(found, expected);
         }
+    }
+
+    #[test]
+    fn a_moved_popup_opens_at_the_same_place_of_every_screen() {
+        let area = |x, y, width, height| PhysicalRect {
+            position: PhysicalPosition::new(x, y),
+            size: PhysicalSize::new(width, height),
+        };
+        let full_hd = area(0, 0, 1920, 1032);
+        let at = |x, y| {
+            let popup = PhysicalSize::new(680, 460);
+            spot(&full_hd, PhysicalPosition::new(x, y), popup)
+        };
+        let place = |area, scale, width, spot| {
+            let PhysicalRect { position, .. } = bounds(area, scale, width, Some(spot));
+            (position.x, position.y)
+        };
+        // Exactly where it was left.
+        assert_eq!(place(&full_hd, 1.0, 680.0, at(301, 77)), (301, 77));
+        // The bottom right corner stays that, also for the folded popup and on another screen.
+        let corner = at(1240, 572);
+        assert_eq!(place(&full_hd, 1.0, 380.0, corner), (1540, 572));
+        let other = area(-2560, 0, 2560, 1400);
+        assert_eq!(place(&other, 1.5, 680.0, corner), (-1020, 710));
+        // Left partly outside of the screen.
+        assert_eq!(place(&full_hd, 1.0, 680.0, at(-200, 900)), (0, 572));
+        // A screen without any room to move.
+        let small = area(0, 0, 600, 400);
+        let stuck = spot(&small, PhysicalPosition::new(5, 5), small.size);
+        assert_eq!(place(&small, 1.0, 680.0, stuck), (0, 0));
     }
 }

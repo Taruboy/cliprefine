@@ -293,3 +293,30 @@ test("starts folded when it was folded last time", async () => {
   expect(shown()).toContain("하나");
   expect(shown()).not.toContain("미리보기 글");
 });
+
+test("the window moves by the free parts of its bars, and a double click puts it back", async () => {
+  history = [item(1, "가")];
+  await open();
+  const hold = (target: Element, more: MouseEventInit = {}) => {
+    commands = [];
+    act(() => {
+      target.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, detail: 1, ...more }));
+    });
+    return commands;
+  };
+  const checkGrips = (count: number) => {
+    const grips = [...document.querySelectorAll("[data-grip]")];
+    expect(grips).toHaveLength(count);
+    for (const grip of grips) {
+      expect(hold(grip)).toEqual(["start_drag"]);
+      expect(hold(grip, { detail: 2 })).toEqual(["reset_position"]);
+      expect(hold(grip, { button: 2 })).toEqual([]);
+      for (const control of grip.querySelectorAll("button, input")) expect(hold(control)).toEqual([]);
+    }
+  };
+  checkGrips(3);
+  expect(hold(document.querySelector("[role=option]")!)).toEqual([]);
+  await act(() => emit("settings:shown"));
+  await settle();
+  checkGrips(1);
+});

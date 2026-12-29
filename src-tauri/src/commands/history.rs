@@ -1,8 +1,8 @@
-//! Commands for browsing the history.
+//! Commands for browsing and changing the history.
 
 use std::sync::Arc;
 
-use tauri::State;
+use tauri::{AppHandle, Emitter, State};
 
 use crate::dto::{ClipboardItemDto, Filter};
 use crate::state::AppState;
@@ -22,4 +22,30 @@ pub fn query_history(
         .storage()
         .query(&text, filter, limit.min(MAX_PAGE), offset)
         .map_err(|e| e.to_string())
+}
+
+/// Returns whether the item is pinned now.
+#[tauri::command(async)]
+pub fn toggle_pin(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    id: i64,
+) -> Result<bool, String> {
+    let toggled = state.storage().toggle_pin(id).map_err(|e| e.to_string())?;
+    let is_pinned = toggled.ok_or("항목을 찾을 수 없습니다.")?;
+    announce(&app, id);
+    Ok(is_pinned)
+}
+
+/// Deleting an item that is already gone is fine.
+#[tauri::command(async)]
+pub fn delete_item(app: AppHandle, state: State<'_, Arc<AppState>>, id: i64) -> Result<(), String> {
+    state.delete(id).map_err(|e| e.to_string())?;
+    announce(&app, id);
+    Ok(())
+}
+
+fn announce(app: &AppHandle, id: i64) {
+    // Fails only while the app is closing, when nobody is listening anymore.
+    let _ = app.emit("clipboard:updated", id);
 }

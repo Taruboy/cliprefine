@@ -52,14 +52,13 @@ fn start(app: &App) -> Result<(), String> {
     app.manage(state.clone());
 
     let handle = app.handle().clone();
-    let watcher = Watcher::start(state.clone(), move |id| {
+    let watcher = Watcher::start(state, move |id| {
         // Fails only while the app is closing, when nobody is listening anymore.
         let _ = handle.emit("clipboard:updated", id);
     })
     .map_err(|e| format!("클립보드를 감시할 수 없어 종료합니다.\n\n{e}"))?;
     app.manage(watcher);
-    tray::create(app, state)
-        .map_err(|e| format!("트레이 아이콘을 만들 수 없어 종료합니다.\n\n{e}"))?;
+    tray::create(app).map_err(|e| format!("트레이 아이콘을 만들 수 없어 종료합니다.\n\n{e}"))?;
     let shortcut = app
         .global_shortcut()
         .on_shortcut(SHORTCUT, |app, _, event| {
@@ -92,10 +91,13 @@ pub fn run() {
         .manage(Popup::default())
         .on_window_event(window::on_event)
         .invoke_handler(tauri::generate_handler![
+            commands::history::delete_item,
             commands::history::query_history,
+            commands::history::toggle_pin,
             commands::paste::execute_paste,
             commands::paste::hide_popup,
             commands::refine::get_item_preview,
+            commands::settings::toggle_pause,
         ])
         .setup(|app| {
             if let Err(message) = start(app) {

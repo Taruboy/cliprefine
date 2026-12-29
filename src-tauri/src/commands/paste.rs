@@ -71,8 +71,13 @@ fn copy(app: &AppHandle, formats: &Formats) -> Result<(), String> {
         .map_err(|e| format!("클립보드에 쓰지 못했습니다. {e}"))
 }
 
-#[tauri::command]
-pub fn hide_popup(app: AppHandle) -> Result<(), String> {
-    window::dismiss(&app);
+/// Waits for the Esc that closes the popup, so that the other window does not receive it too.
+#[tauri::command(async)]
+pub fn hide_popup(app: AppHandle, popup: State<'_, Popup>) -> Result<(), String> {
+    let (session, _) = popup.current();
+    paster::wait_for_escape();
+    if popup.is_current(session) {
+        window::dismiss(&app);
+    }
     Ok(())
 }

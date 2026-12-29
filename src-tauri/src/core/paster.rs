@@ -8,8 +8,8 @@ use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT,
     KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput,
-    VIRTUAL_KEY, VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_RCONTROL, VK_RETURN,
-    VK_RMENU, VK_RSHIFT, VK_RWIN, VK_V,
+    VIRTUAL_KEY, VK_1, VK_9, VK_CONTROL, VK_ESCAPE, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN,
+    VK_RCONTROL, VK_RETURN, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_V,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
 
@@ -82,12 +82,17 @@ pub fn focus(target: HWND, is_wanted: impl Fn() -> bool) -> bool {
     // A held Enter repeats, and a double tap presses it again. In a chat window either of them
     // would send the message.
     let (limit, quiet) = (Duration::from_secs(1), Duration::from_millis(150));
-    if !stays_up(limit, quiet, || is_down(VK_RETURN)) || !is_wanted() {
+    if !stays_up(limit, quiet, || is_choosing(is_down)) || !is_wanted() {
         return false;
     }
     // SAFETY: no pointers are involved, and a closed window only makes the call fail.
     let _ = unsafe { SetForegroundWindow(target) };
     wait_until(Duration::from_millis(300), || is_active(target))
+}
+
+/// A held key goes on repeating in whichever window comes next.
+pub fn wait_for_escape() {
+    wait_until(Duration::from_secs(1), || !is_down(VK_ESCAPE));
 }
 
 /// Presses Ctrl+V, but only while `target` is active: anything else could receive a secret.
@@ -113,6 +118,12 @@ fn is_active(window: HWND) -> bool {
 fn is_down(key: VIRTUAL_KEY) -> bool {
     // SAFETY: no pointers are involved. The highest bit tells whether the key is down.
     unsafe { GetAsyncKeyState(i32::from(key.0)) < 0 }
+}
+
+/// Whether a key that chooses an item is down: Enter, or a digit together with Alt.
+fn is_choosing(is_down: impl Fn(VIRTUAL_KEY) -> bool) -> bool {
+    let digits = (VK_1.0..=VK_9.0).map(VIRTUAL_KEY);
+    digits.chain([VK_RETURN]).any(is_down)
 }
 
 /// Keys to press, or to release when the second value is true. Modifiers that are still held
@@ -356,6 +367,14 @@ mod tests {
         let keys = paste_keys(|key| key == VK_RSHIFT || key == VK_LMENU);
         assert_eq!(keys[..2], [(VK_RSHIFT, true), (VK_LMENU, true)]);
         assert_eq!(keys[2..], paste);
+    }
+
+    #[test]
+    fn keys_that_choose_an_item_are_awaited() {
+        for key in [VK_RETURN, VK_1, VK_9] {
+            assert!(is_choosing(|k| k == key));
+        }
+        assert!(!is_choosing(|k| k == VK_LMENU));
     }
 
     #[test]

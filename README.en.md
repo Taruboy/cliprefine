@@ -75,4 +75,4 @@ The installer ends up in `src-tauri/target/release/bundle/nsis`. The first build
 
 ## License
 
-[MIT](LICENSE). The license of SQLCipher, which the installer contains, is in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
+[MIT](LICENSE). The licenses of SQLCipher, which the installer contains, and of Pretendard, the font of the website, are in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).

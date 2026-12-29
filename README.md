@@ -128,4 +128,4 @@ npm run tauri build
 
 ## 라이선스
 
-[MIT](LICENSE). 설치 파일에 들어 있는 SQLCipher의 라이선스는 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)에 있어요.
+[MIT](LICENSE). 설치 파일에 들어 있는 SQLCipher와 소개 페이지에 쓴 글꼴 Pretendard의 라이선스는 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)에 있어요.

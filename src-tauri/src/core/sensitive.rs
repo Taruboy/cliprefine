@@ -39,16 +39,17 @@ pub fn find(text: &str, content_type: ContentType) -> Vec<Range<usize>> {
                 (?:-----END\ [A-Z\ ]*PRIVATE\ KEY(?:\ BLOCK)?-----|\z))",
         )
     });
-    // A name and its separator, up to where the value starts.
+    // A name and its separator, up to where the value starts. Group 1 is a name whose value may have
+    // several words, and group 2 the separator.
     static NAME: LazyLock<Regex> = LazyLock::new(|| {
         pattern(
             r#"(?ix)
-            (?: (?:password|passwd|pwd|token)
+            (?: (password|passphrase|passwd|pwd|비밀번호|비번|암호)
+              | token
               | secret(?:[_-]?(?:access[_-]?)?key)?
-              | (?:api|access|private)[_-]?key
-              | 비밀번호 | 비번 | 암호 )
+              | (?:api|access|private)[_-]?key )
             [\\"'\])]* \s* (?:\([^()\n]{0,20}\) \s*)?
-            [:=：]+ >? \s*"#,
+            ([:=：]+ >? \s*)"#,
         )
     });
     // The value is in group 1, 2 or 3. A missing closing quote still ends at the line break.
@@ -70,7 +71,14 @@ pub fn find(text: &str, content_type: ContentType) -> Vec<Range<usize>> {
     let mut found: Vec<Range<usize>> = TOKEN.find_iter(text).map(|m| m.range()).collect();
     // How far the last value of each kind reaches: bare, in double and in single quotes.
     let (mut bare_end, mut double_end, mut single_end) = (0, 0, 0);
-    for name in NAME.find_iter(text) {
+    for captures in NAME.captures_iter(text) {
+        let (Some(name), Some(separator)) = (captures.get(0), captures.get(2)) else {
+            continue;
+        };
+        // In commands and logs, `password=abc next` ends at the space.
+        let has_words = captures.get(1).is_some()
+            && (separator.as_str().contains([':', '：'])
+                || separator.as_str().ends_with(char::is_whitespace));
         let rest = &text[name.end()..];
         // A value of the same kind inside another ends where that one ends. Reading it again
         // would take minutes for a long line with thousands of names.
@@ -97,6 +105,11 @@ pub fn find(text: &str, content_type: ContentType) -> Vec<Range<usize>> {
                 let length = query_value_len(value.as_str());
                 add(value.start(), length);
                 bare_end = name.end() + value.start() + length;
+                if has_words && length == value.len() {
+                    let more = more_words(value.as_str(), &rest[value.end()..]);
+                    add(value.end() + more.start, more.len());
+                    bare_end += more.end;
+                }
             }
         }
         if let Some(captures) = TYPED_VALUE.captures(rest)
@@ -105,13 +118,13 @@ pub fn find(text: &str, content_type: ContentType) -> Vec<Range<usize>> {
             add(value.start(), value.len());
         }
     }
-    found.extend(
-        KOREAN_NOTE
-            .captures_iter(text)
-            .filter_map(|c| c.get(1))
-            .filter(|value| value.as_str().bytes().any(|b| b.is_ascii_digit()))
-            .map(|value| value.range()),
-    );
+    for value in KOREAN_NOTE.captures_iter(text).filter_map(|c| c.get(1)) {
+        if value.as_str().bytes().any(|b| b.is_ascii_digit()) {
+            let more = more_words(value.as_str(), &text[value.end()..]);
+            found.push(value.range());
+            found.push(value.end() + more.start..value.end() + more.end);
+        }
+    }
     found.extend(
         USER_INFO
             .captures_iter(text)
@@ -177,6 +190,31 @@ fn query_value_len(value: &str) -> usize {
     NEXT_PARAMETER
         .find(value)
         .map_or(value.len(), |m| m.start())
+}
+
+/// Where the other words of a password are in `rest`, which follows its `first` word. They are kept
+/// apart from the first one, which is then also found where it appears alone.
+fn more_words(first: &str, rest: &str) -> Range<usize> {
+    let (mut word, mut end) = (first, 0);
+    while !word.ends_with([',', ';', ')', ']', '}'])
+        && let Some(after) = rest[end..].strip_prefix([' ', '\u{a0}'])
+    {
+        let next = after.split(char::is_whitespace).next().unwrap_or_default();
+        let is_something_else = next.is_empty()
+            || next == "-"
+            || next.starts_with(['(', '[', '{', '<', '#', '|', '/'])
+            // Another name with its value, or an address.
+            || next.contains([':', '：', '='])
+            // A Korean remark about the password.
+            || (first.is_ascii() && !next.is_ascii());
+        if is_something_else {
+            break;
+        }
+        end = rest.len() - after.len() + next.len();
+        word = next;
+    }
+    let start = rest[..end].chars().next().map_or(0, char::len_utf8);
+    start..end
 }
 
 fn looks_like_password(word: &str) -> bool {
@@ -383,6 +421,76 @@ mod tests {
             "postgres://a:••••••••@db/app"
         );
         assert_eq!(masked("비밀번호 변경 안내"), "비밀번호 변경 안내");
+    }
+
+    #[test]
+    fn masks_every_word_of_a_password() {
+        let two = "•••••••• ••••••••";
+        for (text, expected) in [
+            (
+                "password: correct horse battery staple",
+                format!("password: {two}"),
+            ),
+            ("Password = correct horse", format!("Password = {two}")),
+            ("passphrase: correct horse", format!("passphrase: {two}")),
+            (
+                "비밀번호: correct & horse 입니다",
+                format!("비밀번호: {two} 입니다"),
+            ),
+            (
+                "비밀번호: 파란 하늘 고래\n끝",
+                format!("비밀번호: {two}\n끝"),
+            ),
+            (
+                "비번은 hunter2 horse 입니다",
+                format!("비번은 {two} 입니다"),
+            ),
+            ("pwd: blue whale id: bob", format!("pwd: {two} id: bob")),
+            ("pwd: blue whale (집)", format!("pwd: {two} (집)")),
+            ("pwd: blue whale # wifi", format!("pwd: {two} # wifi")),
+            (
+                "db:\n  password: blue whale\n  port: 1",
+                format!("db:\n  password: {two}\n  port: 1"),
+            ),
+        ] {
+            assert_eq!(masked(text), expected);
+        }
+        // The first word is hidden wherever it appears, even when the others were not part of it.
+        let raw = "password: hunter2 temporary\nhunter2";
+        let found = find_in_refined(
+            raw,
+            ContentType::PlainText,
+            raw,
+            &find(raw, ContentType::PlainText),
+        );
+        assert!(!mask(raw, &found).contains("hunter2"));
+    }
+
+    #[test]
+    fn what_follows_a_password_stays_readable() {
+        for (text, expected) in [
+            (
+                "mysql --password=hunter2 shop",
+                "mysql --password=•••••••• shop",
+            ),
+            (
+                "password: hunter2 https://a.com/b",
+                "password: •••••••• https://a.com/b",
+            ),
+            (
+                "password: hunter2, expires Friday",
+                "password: •••••••• expires Friday",
+            ),
+            ("password: hunter2\tbob", "password: ••••••••\tbob"),
+            ("password: hunter2 user=bob", "password: •••••••• user=bob"),
+            (
+                "비밀번호: 1234 로 바꿨어요",
+                "비밀번호: •••••••• 로 바꿨어요",
+            ),
+            ("token: abc for bob", "token: •••••••• for bob"),
+        ] {
+            assert_eq!(masked(text), expected);
+        }
     }
 
     #[test]

@@ -5,7 +5,7 @@ use crate::core::{classifier, sensitive};
 use crate::dto::ContentType;
 
 /// Raise this when the rules change, so that stored items are described again.
-pub const VERSION: i64 = 1;
+pub const VERSION: i64 = 2;
 
 pub struct Derived {
     pub content_type: ContentType,

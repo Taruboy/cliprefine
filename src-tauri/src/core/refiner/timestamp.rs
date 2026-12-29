@@ -10,7 +10,8 @@ where
     Tz::Offset: Display,
 {
     let time = DateTime::from_timestamp_millis(epoch_ms)?.with_timezone(zone);
-    Some(time.format("%Y-%m-%d %H:%M:%S").to_string())
+    // `%.f` adds nothing to a whole second.
+    Some(time.format("%Y-%m-%d %H:%M:%S%.f").to_string())
 }
 
 pub fn iso_utc(epoch_ms: i64) -> Option<String> {
@@ -28,6 +29,10 @@ mod tests {
         assert_eq!(
             local(1_735_344_000_000, &seoul).as_deref(),
             Some("2024-12-28 09:00:00")
+        );
+        assert_eq!(
+            local(1_735_344_000_120, &seoul).as_deref(),
+            Some("2024-12-28 09:00:00.120")
         );
         assert_eq!(
             iso_utc(1_735_344_000_000).as_deref(),

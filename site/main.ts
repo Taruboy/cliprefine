@@ -108,7 +108,7 @@ class Stage {
   private readonly canvas = element("div", "canvas");
   private readonly pasted = element("span", "pasted");
   private readonly keys = element("p", "keys");
-  private readonly toggle = element("button", "sl-btn sl-btn--small toggle") as HTMLButtonElement;
+  private readonly toggle = element("button", "cal-btn toggle") as HTMLButtonElement;
   private readonly frame = document.createElement("iframe");
   private isVisible = false;
   private run = 0;
@@ -243,8 +243,8 @@ function showChanges(list: HTMLElement) {
       if (kind === "insert") continue;
       before.append(kind === "delete" ? element("del", "", text) : text);
     }
-    const row = element("li", "sl-row change-row");
-    row.append(element("h3", "sl-t-lg", label), before, element("p", "after", preview.default_refined_text ?? ""));
+    const row = element("li", "cal-raised change");
+    row.append(element("h3", "", label), before, element("p", "after", preview.default_refined_text ?? ""));
     list.append(row);
   }
 }

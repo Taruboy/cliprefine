@@ -90,8 +90,21 @@ const SCENES: Record<string, Scene> = {
 
 const KEY_NAMES: Record<string, string> = { ArrowDown: "↓" };
 const stages: Stage[] = [];
-// Someone who prefers less motion starts the demos when they want to. One choice is for all of them.
-let isPaused = matchMedia("(prefers-reduced-motion: reduce)").matches;
+// The demos also run for someone who prefers less motion: they change in steps and nothing slides.
+let isPaused = false;
+
+// One button for all the demos. It is there only while one of them is on the screen.
+const toggle = document.querySelector<HTMLButtonElement>("#toggle")!;
+toggle.addEventListener("click", () => {
+  isPaused = !isPaused;
+  for (const stage of stages) stage.update();
+});
+
+function updateToggle() {
+  toggle.hidden = !stages.some((stage) => stage.isVisible);
+  toggle.querySelector("span")!.textContent = isPaused ? "데모 재생" : "데모 멈춤";
+  toggle.querySelector("path")!.setAttribute("d", isPaused ? "M7 4v16l13-8z" : "M6 4h4v16H6zM14 4h4v16h-4z");
+}
 
 function element(tag: string, className: string, text = "") {
   const made = document.createElement(tag);
@@ -108,13 +121,12 @@ class Stage {
   private readonly canvas = element("div", "canvas");
   private readonly pasted = element("span", "pasted");
   private readonly keys = element("p", "keys");
-  private readonly toggle = element("button", "cal-btn toggle") as HTMLButtonElement;
   private readonly frame = document.createElement("iframe");
-  private isVisible = false;
+  isVisible = false;
   private run = 0;
 
   constructor(
-    private readonly root: HTMLElement,
+    root: HTMLElement,
     private readonly scene: Scene,
   ) {
     const editor = element("div", scene.isCode ? "editor code" : "editor");
@@ -125,12 +137,7 @@ class Stage {
     this.frame.inert = true;
     this.canvas.setAttribute("aria-hidden", "true");
     this.canvas.append(editor, this.frame, this.keys);
-    this.toggle.type = "button";
-    this.toggle.addEventListener("click", () => {
-      isPaused = !isPaused;
-      for (const stage of stages) stage.update();
-    });
-    root.append(this.canvas, this.toggle);
+    root.append(this.canvas);
 
     this.frame.addEventListener("popup-ready", () => {
       this.popup = this.frame.contentWindow?.popupDemo;
@@ -163,15 +170,13 @@ class Stage {
         this.isVisible = entry?.isIntersecting ?? false;
         this.update();
       },
-      { threshold: 0.4 },
+      { threshold: 0.15 },
     ).observe(root);
-    this.update();
   }
 
   /** Starts over whenever the demo comes into view, and stops when it leaves. */
   update() {
-    this.toggle.textContent = isPaused ? "재생" : "멈춤";
-    this.toggle.setAttribute("aria-label", `${this.root.getAttribute("aria-label")} ${this.toggle.textContent}`);
+    updateToggle();
     this.run += 1;
     if (this.popup && this.isVisible && !isPaused) this.loop(this.run);
   }

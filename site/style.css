@@ -425,9 +425,16 @@ del {
 }
 
 .toggle {
-  position: absolute;
-  right: min(12px, 2cqi);
-  bottom: min(12px, 2cqi);
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  z-index: 9;
+  height: 44px;
+  box-shadow: var(--shadow-window);
+}
+
+.toggle[hidden] {
+  display: none;
 }
 
 /* What each kind becomes */

@@ -46,6 +46,8 @@ function findShortcut(event: KeyboardEvent, input: HTMLInputElement | null): Sho
         return { run: store.togglePin };
       case "KeyR":
         return { run: store.toggleReveal };
+      case "Comma":
+        return { run: store.openSettings };
     }
   }
   if (modifiers !== "") return null;

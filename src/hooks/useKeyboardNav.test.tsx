@@ -16,6 +16,7 @@ const names = [
   "toggleCompact",
   "togglePalette",
   "runPalette",
+  "openSettings",
   "escape",
 ] as const;
 
@@ -82,6 +83,7 @@ const shortcuts: [KeyboardEventInit, unknown[]][] = [
   [{ key: "\\", code: "Backslash", ...ctrl }, ["toggleCompact"]],
   [{ key: "d", code: "KeyD", ...ctrl }, ["togglePin"]],
   [{ key: "r", code: "KeyR", ...ctrl }, ["toggleReveal"]],
+  [{ key: ",", code: "Comma", ...ctrl }, ["openSettings"]],
   [{ key: "Delete", code: "Delete" }, ["remove"]],
   [{ key: "Escape", code: "Escape" }, ["escape"]],
 ];

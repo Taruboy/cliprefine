@@ -24,6 +24,7 @@ interface ClipboardStore {
   // Null while the palette is closed.
   paletteIndex: number | null;
   showsNumbers: boolean;
+  isSettingsOpen: boolean;
   message: { kind: "status" | "error"; text: string } | null;
 
   load(): Promise<void>;
@@ -43,6 +44,8 @@ interface ClipboardStore {
   togglePalette(): void;
   runPalette(index?: number): Promise<void>;
   escape(): void;
+  openSettings(): void;
+  closeSettings(): void;
 }
 
 const PAGE = 100;
@@ -62,6 +65,7 @@ const EMPTY = {
   isRevealed: false,
   paletteIndex: null,
   showsNumbers: false,
+  isSettingsOpen: false,
   message: null,
 };
 
@@ -316,6 +320,19 @@ export const useClipboardStore = create<ClipboardStore>()((set, get) => {
       if (paletteIndex !== null) set({ paletteIndex: null });
       else if (query !== "" || filter !== "all") startSearch({ query: "", filter: "all" });
       else invoke("hide_popup").catch(fail);
+    },
+
+    openSettings() {
+      // The list starts over afterwards, so that nothing revealed comes back with it.
+      choose(null);
+      set({ isSettingsOpen: true, message: null, paletteIndex: null, showsNumbers: false });
+      invoke("keep_open", { keep: true }).catch(fail);
+    },
+
+    closeSettings() {
+      set({ isSettingsOpen: false });
+      invoke("keep_open", { keep: false }).catch(fail);
+      get().load();
     },
   };
 });

@@ -357,3 +357,25 @@ test("folding and pausing outlast the popup", async () => {
   store().reset();
   expect([store().isCompact, store().isPaused]).toEqual([true, true]);
 });
+
+test("opening the settings hides a revealed original", async () => {
+  await show(item(1, { is_sensitive: true }));
+  await last("get_item_preview").answer(preview(1, { is_sensitive: true }));
+  store().toggleReveal();
+  await last("get_item_preview").answer(preview(1, { is_sensitive: true, raw_text: "hunter2" }));
+  expect(store().isRevealed).toBe(true);
+  store().togglePalette();
+
+  store().openSettings();
+  expect(store()).toMatchObject({ isSettingsOpen: true, isRevealed: false, preview: null, paletteIndex: null });
+  expect(last("keep_open").args).toEqual({ keep: true });
+  store().closeSettings();
+  expect(store().isSettingsOpen).toBe(false);
+  expect(last("keep_open").args).toEqual({ keep: false });
+  await last("query_history").answer([item(1, { is_sensitive: true })]);
+  expect(last("get_item_preview").args).toEqual({ id: 1, reveal: false });
+
+  store().openSettings();
+  store().reset();
+  expect(store().isSettingsOpen).toBe(false);
+});

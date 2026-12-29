@@ -57,3 +57,15 @@ export type PasteMode =
 
 // "copied" means that the item is on the clipboard but was not pasted.
 export type PasteOutcome = "pasted" | "copied";
+
+export type Theme = "system" | "light" | "dark";
+
+export interface AppSettingsDto {
+  shortcut: string;
+  theme: Theme;
+  max_items: number;
+  retention_days: number;
+  paste_delay_ms: number;
+  autostart: boolean;
+  excluded_apps: string[];
+}

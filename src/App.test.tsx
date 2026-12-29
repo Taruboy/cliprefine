@@ -13,6 +13,8 @@ let previews: Record<number, Partial<ItemPreviewDto>> = {};
 let pasted: unknown[] = [];
 let secrets: unknown[] = [];
 let searches = 0;
+let commands: string[] = [];
+let isCompact = false;
 let root: Root;
 
 function item(id: number, snippet: string, more: Partial<ClipboardItemDto> = {}): ClipboardItemDto {
@@ -33,7 +35,22 @@ function item(id: number, snippet: string, more: Partial<ClipboardItemDto> = {})
 }
 
 function answer(command: string, args: Record<string, unknown>) {
+  commands.push(command);
   switch (command) {
+    case "get_compact":
+      return isCompact;
+    case "get_settings":
+      return {
+        shortcut: "Alt+V",
+        theme: "system",
+        max_items: 1000,
+        retention_days: 30,
+        paste_delay_ms: 40,
+        autostart: false,
+        excluded_apps: [],
+      };
+    case "list_source_apps":
+      return [];
     case "query_history":
       searches += 1;
       return history.filter((entry) => entry.preview_snippet.includes(args.text as string));
@@ -79,12 +96,17 @@ async function press(init: KeyboardEventInit) {
   await settle();
 }
 
-beforeEach(async () => {
-  [history, previews, pasted, secrets] = [[], {}, [], []];
-  mockIPC((command, args) => answer(command, args as Record<string, unknown>), { shouldMockEvents: true });
+async function start() {
   root = createRoot(document.body.appendChild(document.createElement("div")));
   act(() => root.render(<App />));
   await settle();
+}
+
+beforeEach(async () => {
+  [history, previews, pasted, secrets, commands] = [[], {}, [], [], []];
+  isCompact = false;
+  mockIPC((command, args) => answer(command, args as Record<string, unknown>), { shouldMockEvents: true });
+  await start();
 });
 
 afterEach(async () => {
@@ -238,4 +260,36 @@ test("a pause is shown and can be ended", async () => {
   expect(shown()).toContain("다시 시작");
   await act(() => emit("watcher:pause-changed", false));
   expect(shown()).not.toContain("일시정지 중");
+});
+
+test("settings replace the list and give it back", async () => {
+  history = [item(1, "하나")];
+  await open();
+  await act(() => emit("settings:shown"));
+  await settle();
+  expect(document.querySelector("h1")?.textContent).toBe("설정");
+  expect(document.querySelector('[role="combobox"]')).toBeNull();
+  const pressKey = async (key: string) => {
+    const target = document.activeElement ?? document.body;
+    act(() => void target.dispatchEvent(new KeyboardEvent("keydown", { key, code: key, bubbles: true, cancelable: true })));
+    await settle();
+  };
+  await pressKey("Delete");
+  await pressKey("Enter");
+  expect(commands).not.toContain("delete_item");
+  expect(pasted).toEqual([]);
+  await pressKey("Escape");
+  expect(document.activeElement).toBe(document.querySelector('[role="combobox"]'));
+  expect(shown()).toContain("하나");
+  expect(commands).not.toContain("hide_popup");
+});
+
+test("starts folded when it was folded last time", async () => {
+  act(() => root.unmount());
+  history = [item(1, "하나")];
+  previews[1] = { raw_text: "미리보기 글" };
+  isCompact = true;
+  await start();
+  expect(shown()).toContain("하나");
+  expect(shown()).not.toContain("미리보기 글");
 });

@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useClipboardStore } from "../store/useClipboardStore";
 
@@ -22,17 +23,20 @@ export function useTauriEvents() {
       listen("clipboard:updated", () => {
         if (isOpen) store.load();
       }),
+      listen("settings:shown", store.openSettings),
       listen<boolean>("watcher:pause-changed", (event) => {
         useClipboardStore.setState({ isPaused: event.payload });
       }),
     ]);
+    const fail = (e: unknown) => useClipboardStore.setState({ message: { kind: "error", text: String(e) } });
+    invoke<boolean>("get_compact").then((isCompact) => useClipboardStore.setState({ isCompact }), fail);
     let isStopped = false;
     listening.then(
       // Loading after the listeners are ready means that no copy can fall in between.
       () => {
         if (!isStopped) store.load();
       },
-      (e) => useClipboardStore.setState({ message: { kind: "error", text: String(e) } }),
+      fail,
     );
     return () => {
       isStopped = true;

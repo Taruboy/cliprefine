@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Settings } from "lucide-react";
 import { useClipboardStore } from "../store/useClipboardStore";
 
 function Hint({ keys, children }: { keys: string; children: ReactNode }) {
@@ -19,6 +20,7 @@ export function ShortcutFooter() {
   const isFiltered = useClipboardStore((store) => store.query !== "" || store.filter !== "all");
   const togglePause = useClipboardStore((store) => store.togglePause);
   const togglePalette = useClipboardStore((store) => store.togglePalette);
+  const openSettings = useClipboardStore((store) => store.openSettings);
   // There is not enough room for everything beside the list alone.
   const showsHints = !message && !(isCompact && isPaused);
   return (
@@ -48,6 +50,16 @@ export function ShortcutFooter() {
             </button>
           </>
         )}
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label="설정"
+          title="설정 (Ctrl+,)"
+          onClick={openSettings}
+          className={button}
+        >
+          <Settings aria-hidden size={14} />
+        </button>
         <button type="button" tabIndex={-1} onClick={togglePalette} className={button}>
           <Hint keys="Tab">작업</Hint>
         </button>

@@ -6,14 +6,22 @@ import { useClipboardStore } from "../store/useClipboardStore";
 export function useTauriEvents() {
   useEffect(() => {
     const store = useClipboardStore.getState();
+    // The popup may have opened before this page was ready to hear about it.
+    let isOpen = true;
     const listening = Promise.all([
       listen("popup:shown", () => {
+        isOpen = true;
         store.reset();
         store.load();
       }),
       // The next opening must not start with what was shown last.
-      listen("popup:hidden", store.reset),
-      listen("clipboard:updated", store.load),
+      listen("popup:hidden", () => {
+        isOpen = false;
+        store.reset();
+      }),
+      listen("clipboard:updated", () => {
+        if (isOpen) store.load();
+      }),
       listen<boolean>("watcher:pause-changed", (event) => {
         useClipboardStore.setState({ isPaused: event.payload });
       }),

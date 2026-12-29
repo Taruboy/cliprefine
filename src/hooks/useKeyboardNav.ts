@@ -100,16 +100,27 @@ export function useKeyboardNav(inputRef: RefObject<HTMLInputElement | null>) {
       showNumbers(false);
     }
 
+    // A plain copy would leave the secret in the history of Windows and, unmasked, in this one.
+    function onCopy(event: ClipboardEvent) {
+      const text = getSelection()?.toString();
+      const { isRevealed, copySecret } = useClipboardStore.getState();
+      if (!isRevealed || !text || document.activeElement === inputRef.current) return;
+      event.preventDefault();
+      copySecret(text);
+    }
+
     const onBlur = () => showNumbers(false);
     // The popup is ready for typing whenever it opens.
     const onFocus = () => inputRef.current?.focus();
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("copy", onCopy);
     window.addEventListener("blur", onBlur);
     window.addEventListener("focus", onFocus);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("copy", onCopy);
       window.removeEventListener("blur", onBlur);
       window.removeEventListener("focus", onFocus);
     };

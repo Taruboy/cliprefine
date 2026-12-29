@@ -11,6 +11,8 @@ import type { ClipboardItemDto, ItemPreviewDto } from "./types/ipc";
 let history: ClipboardItemDto[] = [];
 let previews: Record<number, Partial<ItemPreviewDto>> = {};
 let pasted: unknown[] = [];
+let secrets: unknown[] = [];
+let searches = 0;
 let root: Root;
 
 function item(id: number, snippet: string, more: Partial<ClipboardItemDto> = {}): ClipboardItemDto {
@@ -33,6 +35,7 @@ function item(id: number, snippet: string, more: Partial<ClipboardItemDto> = {})
 function answer(command: string, args: Record<string, unknown>) {
   switch (command) {
     case "query_history":
+      searches += 1;
       return history.filter((entry) => entry.preview_snippet.includes(args.text as string));
     case "get_item_preview":
       return {
@@ -46,6 +49,9 @@ function answer(command: string, args: Record<string, unknown>) {
         is_sensitive: false,
         ...previews[args.id as number],
       };
+    case "copy_secret":
+      secrets.push(args.text);
+      return null;
     case "execute_paste":
       pasted.push(args);
       return "pasted";
@@ -74,7 +80,7 @@ async function press(init: KeyboardEventInit) {
 }
 
 beforeEach(async () => {
-  [history, previews, pasted] = [[], {}, []];
+  [history, previews, pasted, secrets] = [[], {}, [], []];
   mockIPC((command, args) => answer(command, args as Record<string, unknown>), { shouldMockEvents: true });
   root = createRoot(document.body.appendChild(document.createElement("div")));
   act(() => root.render(<App />));
@@ -191,6 +197,39 @@ test("nothing stays on the page after the popup closes", async () => {
   await act(() => emit("popup:hidden"));
   expect(shown()).not.toContain("비밀 글");
   expect(shown()).not.toContain("아직 복사한 내용이 없습니다.");
+});
+
+test("a closed popup does not follow new copies", async () => {
+  await open();
+  await act(() => emit("popup:hidden"));
+  const before = searches;
+  await act(() => emit("clipboard:updated", 1));
+  await settle();
+  expect(searches).toBe(before);
+  await open();
+  await act(() => emit("clipboard:updated", 1));
+  await settle();
+  expect(searches).toBe(before + 2);
+});
+
+test("a selected part of a revealed secret is copied privately", async () => {
+  history = [item(1, "password=••••••••", { is_sensitive: true })];
+  previews[1] = { raw_text: "hunter2", is_sensitive: true };
+  await open();
+  const copy = async () => {
+    getSelection()!.selectAllChildren(document.querySelector("[data-selectable]")!);
+    const event = new Event("copy", { bubbles: true, cancelable: true });
+    input().blur();
+    act(() => void document.body.dispatchEvent(event));
+    await settle();
+    return event.defaultPrevented;
+  };
+  expect(await copy()).toBe(false);
+  await press({ key: "r", code: "KeyR", ctrlKey: true });
+  expect(await copy()).toBe(true);
+  expect(secrets).toEqual(["hunter2"]);
+  expect(shown()).toContain("복사했습니다.");
+  getSelection()!.removeAllRanges();
 });
 
 test("a pause is shown and can be ended", async () => {

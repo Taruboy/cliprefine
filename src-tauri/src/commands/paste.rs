@@ -1,6 +1,6 @@
 //! Commands for pasting an item, and for folding and closing the popup.
 
-use std::sync::{Arc, TryLockError};
+use std::sync::{Arc, PoisonError, TryLockError};
 use std::thread::sleep;
 use std::time::Duration;
 
@@ -58,6 +58,13 @@ pub fn execute_paste(
     } else {
         PasteOutcome::Copied
     })
+}
+
+/// Copies a part of a revealed item, as private as the item itself.
+#[tauri::command(async)]
+pub fn copy_secret(app: AppHandle, popup: State<'_, Popup>, text: String) -> Result<(), String> {
+    let _pasting = popup.pasting.lock().unwrap_or_else(PoisonError::into_inner);
+    copy(&app, &paster::secret_formats(text))
 }
 
 /// The clipboard is closed again when this returns, so the target can read it.

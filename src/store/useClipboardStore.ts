@@ -37,10 +37,11 @@ interface ClipboardStore {
   togglePin(): Promise<void>;
   remove(): Promise<void>;
   toggleReveal(): void;
+  copySecret(text: string): Promise<void>;
   toggleCompact(): void;
   togglePause(): Promise<void>;
   togglePalette(): void;
-  runPalette(index?: number): void;
+  runPalette(index?: number): Promise<void>;
   escape(): void;
 }
 
@@ -48,6 +49,7 @@ const PAGE = 100;
 // The same as MAX_PAGE in commands/history.rs.
 const MAX_ITEMS = 2000;
 const LOAD_FAILED = "기록을 불러오지 못했습니다.";
+const COPIED = "복사했습니다. 붙여넣을 곳에서 Ctrl+V를 누르세요.";
 const CONFIRM_DELETE = "고정한 항목입니다. 한 번 더 누르면 삭제합니다.";
 
 const EMPTY = {
@@ -79,6 +81,7 @@ export const useClipboardStore = create<ClipboardStore>()((set, get) => {
   let searchNumber = 0;
   let previewNumber = 0;
   let search = Promise.resolve();
+  let previewing = Promise.resolve();
   let isSearching = false;
   let isPasting = false;
   let limit = PAGE;
@@ -96,7 +99,7 @@ export const useClipboardStore = create<ClipboardStore>()((set, get) => {
       const args = { text: query, filter, limit: requested, offset: 0 };
       const found = await invoke<ClipboardItemDto[]>("query_history", args);
       if (number !== searchNumber) return;
-      const { items, selectedId, message } = get();
+      const { items, selectedId, message, paletteIndex } = get();
       const id =
         selectedId === null
           ? (found[clamp(earlySteps, found.length)]?.id ?? null)
@@ -108,11 +111,13 @@ export const useClipboardStore = create<ClipboardStore>()((set, get) => {
         message: message?.text.startsWith(LOAD_FAILED) ? null : message,
       });
       choose(id);
+      // A palette that was opened before the results arrived is meant for them.
+      if (selectedId === null) set({ paletteIndex: id === null ? null : paletteIndex });
     } catch (e) {
       if (number !== searchNumber) return;
       hasMore = false;
       choose(null);
-      set({ items: [], isLoaded: true });
+      set({ items: [], isLoaded: true, paletteIndex: null });
       fail(`${LOAD_FAILED} ${e}`);
     }
     isSearching = false;
@@ -124,16 +129,37 @@ export const useClipboardStore = create<ClipboardStore>()((set, get) => {
     if (id === get().selectedId) return;
     previewNumber += 1;
     set({ selectedId: id, preview: null, isRevealed: false, paletteIndex: null, message: null });
-    if (id !== null) showPreview(id, false);
+    if (id !== null) previewing = showPreview(id, false);
   }
 
   async function showPreview(id: number, reveal: boolean) {
     const number = ++previewNumber;
     try {
       const preview = await invoke<ItemPreviewDto>("get_item_preview", { id, reveal });
-      if (number === previewNumber) set({ preview, isRevealed: reveal });
+      if (number !== previewNumber) return;
+      set({ preview, isRevealed: reveal });
+      const { paletteIndex } = get();
+      if (paletteIndex !== null) set({ paletteIndex: clamp(paletteIndex, paletteEntries(get()).length) });
     } catch (e) {
-      if (number === previewNumber) fail(`미리보기를 만들지 못했습니다. ${e}`);
+      if (number !== previewNumber) return;
+      set({ paletteIndex: null });
+      fail(`미리보기를 만들지 못했습니다. ${e}`);
+    }
+  }
+
+  // Another search may start meanwhile, and only the newest one shows its results.
+  async function searchDone() {
+    for (let awaited; awaited !== search; ) {
+      awaited = search;
+      await awaited;
+    }
+  }
+
+  async function previewDone() {
+    await searchDone();
+    for (let awaited; awaited !== previewing; ) {
+      awaited = previewing;
+      await awaited;
     }
   }
 
@@ -182,7 +208,9 @@ export const useClipboardStore = create<ClipboardStore>()((set, get) => {
     move(step) {
       const { items, selectedId, paletteIndex } = get();
       if (paletteIndex !== null) {
-        set({ paletteIndex: clamp(paletteIndex + step, paletteEntries(get()).length) });
+        // Without a preview the entries are not known yet. They set the limit when they arrive.
+        const count = get().preview ? paletteEntries(get()).length : Infinity;
+        set({ paletteIndex: clamp(paletteIndex + step, count) });
         return;
       }
       if (selectedId === null) {
@@ -199,18 +227,14 @@ export const useClipboardStore = create<ClipboardStore>()((set, get) => {
       isPasting = true;
       const started = session;
       try {
-        // Another search may start meanwhile, and only the newest one shows its results.
-        for (let awaited; awaited !== search; ) {
-          awaited = search;
-          await awaited;
-        }
+        await searchDone();
         if (session !== started) return;
         const id = index === undefined ? get().selectedId : get().items[index]?.id;
         if (id === null || id === undefined) return;
         set({ message: null, paletteIndex: null });
         const outcome = await invoke<PasteOutcome>("execute_paste", { id, mode });
         if (outcome === "copied" && session === started) {
-          set({ message: { kind: "status", text: "복사했습니다. 붙여넣을 곳에서 Ctrl+V를 누르세요." } });
+          set({ message: { kind: "status", text: COPIED } });
         }
       } catch (e) {
         if (session === started) fail(e);
@@ -243,7 +267,17 @@ export const useClipboardStore = create<ClipboardStore>()((set, get) => {
       if (!item?.is_sensitive) return;
       const reveal = !get().isRevealed;
       if (!reveal) set({ preview: null, isRevealed: false });
-      showPreview(item.id, reveal);
+      else if (get().isCompact) get().toggleCompact();
+      previewing = showPreview(item.id, reveal);
+    },
+
+    async copySecret(text) {
+      try {
+        await invoke("copy_secret", { text });
+        set({ message: { kind: "status", text: COPIED } });
+      } catch (e) {
+        fail(e);
+      }
     },
 
     toggleCompact() {
@@ -263,11 +297,15 @@ export const useClipboardStore = create<ClipboardStore>()((set, get) => {
     togglePalette() {
       const { paletteIndex, selectedId } = get();
       if (paletteIndex !== null) set({ paletteIndex: null });
-      else if (selectedId !== null) set({ paletteIndex: 0 });
+      else if (selectedId !== null || isSearching) set({ paletteIndex: 0 });
     },
 
-    runPalette(index) {
-      const entry = paletteEntries(get())[index ?? get().paletteIndex ?? 0];
+    async runPalette(index) {
+      await previewDone();
+      const { paletteIndex } = get();
+      // Closed while waiting, or already run by an earlier press.
+      if (paletteIndex === null) return;
+      const entry = paletteEntries(get())[index ?? paletteIndex];
       if (!entry) return;
       set({ paletteIndex: null });
       entry.run();

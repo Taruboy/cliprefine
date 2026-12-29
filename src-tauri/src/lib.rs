@@ -125,6 +125,7 @@ pub fn run() {
             commands::history::delete_item,
             commands::history::query_history,
             commands::history::toggle_pin,
+            commands::paste::copy_secret,
             commands::paste::execute_paste,
             commands::paste::hide_popup,
             commands::paste::set_compact,

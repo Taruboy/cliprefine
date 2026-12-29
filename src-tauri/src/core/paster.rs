@@ -28,13 +28,7 @@ pub fn formats(state: &AppState, id: i64, mode: &PasteMode) -> Result<Formats, S
     let stored = state.storage().get(id).map_err(|e| e.to_string())?;
     let item = stored.ok_or("항목을 찾을 수 없습니다.")?.item;
 
-    let mut formats = vec![(named_format(OWN_ITEM), vec![1])];
-    if item.is_sensitive {
-        // Windows keeps the item out of its own history and off other devices.
-        for name in ["CanIncludeInClipboardHistory", "CanUploadToCloudClipboard"] {
-            formats.push((named_format(name), 0_u32.to_le_bytes().to_vec()));
-        }
-    }
+    let mut formats = marks(item.is_sensitive);
     let Some(raw) = item.raw_text else {
         if matches!(mode, PasteMode::Action { .. }) {
             return Err(NOT_USABLE.into());
@@ -56,9 +50,8 @@ pub fn formats(state: &AppState, id: i64, mode: &PasteMode) -> Result<Formats, S
         PasteMode::Raw | PasteMode::PlainText | PasteMode::CopyOnly => None,
     };
     // Older input boxes show lines that end with a bare `\n` as one line.
-    let text = refined.map_or(raw, |r| r.replace("\r\n", "\n").replace('\n', "\r\n"));
-    let units = text.encode_utf16().chain([0]);
-    formats.push((CF_UNICODETEXT, units.flat_map(u16::to_le_bytes).collect()));
+    let text = refined.map_or(raw, windows_lines);
+    formats.push((CF_UNICODETEXT, utf16(&text)));
     if matches!(mode, PasteMode::Raw | PasteMode::CopyOnly)
         && let Some(html) = item.html_text
     {
@@ -68,6 +61,34 @@ pub fn formats(state: &AppState, id: i64, mode: &PasteMode) -> Result<Formats, S
         ));
     }
     Ok(formats)
+}
+
+/// Text that the user selected in a revealed item. On its own it may no longer look like a secret.
+pub fn secret_formats(text: String) -> Formats {
+    let mut formats = marks(true);
+    formats.push((CF_UNICODETEXT, utf16(&windows_lines(text))));
+    formats
+}
+
+/// Tells other programs, and our own watcher, how to treat what follows.
+fn marks(is_sensitive: bool) -> Formats {
+    let mut marks = vec![(named_format(OWN_ITEM), vec![1])];
+    if is_sensitive {
+        // Windows keeps the item out of its own history and off other devices.
+        for name in ["CanIncludeInClipboardHistory", "CanUploadToCloudClipboard"] {
+            marks.push((named_format(name), 0_u32.to_le_bytes().to_vec()));
+        }
+    }
+    marks
+}
+
+fn windows_lines(text: String) -> String {
+    text.replace("\r\n", "\n").replace('\n', "\r\n")
+}
+
+fn utf16(text: &str) -> Vec<u8> {
+    let units = text.encode_utf16().chain([0]);
+    units.flat_map(u16::to_le_bytes).collect()
 }
 
 /// `PNG` keeps transparency. Programs that do not know it read the bitmap.
@@ -328,6 +349,22 @@ mod tests {
                 [named_format(OWN_ITEM), CF_UNICODETEXT]
             );
         }
+    }
+
+    #[test]
+    fn a_part_of_a_secret_is_as_private_as_the_whole() {
+        let written = secret_formats("hunter2\n다음".into());
+        assert_eq!(
+            written.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+            [
+                named_format(OWN_ITEM),
+                named_format("CanIncludeInClipboardHistory"),
+                named_format("CanUploadToCloudClipboard"),
+                CF_UNICODETEXT,
+            ]
+        );
+        assert!(written[1].1 == [0; 4] && written[2].1 == [0; 4]);
+        assert_eq!(text_of(&written), "hunter2\r\n다음");
     }
 
     #[test]

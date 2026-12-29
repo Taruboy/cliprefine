@@ -286,6 +286,50 @@ test("the palette lists refinements first", async () => {
   expect(paletteEntries(store()).map((entry) => entry.id)).toEqual(["plain", "copy", "pin", "delete"]);
 });
 
+test("a palette opened too early waits for its entries", async () => {
+  const actions = [{ id: "url_clean", label: "정리", is_default: true }];
+  await show(item(1), item(2));
+  store().setQuery("b");
+  store().togglePalette();
+  store().move(1);
+  store().move(-1);
+  store().runPalette();
+  await last("query_history").answer([item(2)]);
+  expect(callsOf("execute_paste")).toHaveLength(0);
+  await last("get_item_preview").answer(preview(2, { actions }));
+  expect(callsOf("execute_paste").map((call) => call.args)).toEqual([
+    { id: 2, mode: { type: "Action", action_id: "url_clean" } },
+  ]);
+  expect(store().paletteIndex).toBeNull();
+  await last("execute_paste").answer("pasted");
+});
+
+test("closing the palette calls off a waiting action", async () => {
+  await show(item(1));
+  store().togglePalette();
+  store().runPalette();
+  store().escape();
+  await last("get_item_preview").answer(preview(1));
+  expect(callsOf("execute_paste")).toHaveLength(0);
+});
+
+test("a failed preview closes the palette", async () => {
+  await show(item(1));
+  store().togglePalette();
+  await last("get_item_preview").fail("이유");
+  expect(store().paletteIndex).toBeNull();
+  expect(store().message).toEqual({ kind: "error", text: "미리보기를 만들지 못했습니다. 이유" });
+});
+
+test("revealing unfolds the preview", async () => {
+  await show(item(1, { is_sensitive: true }));
+  store().toggleCompact();
+  store().toggleReveal();
+  expect(store().isCompact).toBe(false);
+  expect(last("set_compact").args).toEqual({ compact: false });
+  expect(last("get_item_preview").args).toEqual({ id: 1, reveal: true });
+});
+
 test("loads more near the end", async () => {
   const many = (count: number) => Array.from({ length: count }, (_, index) => item(index + 1));
   await show(...many(100));

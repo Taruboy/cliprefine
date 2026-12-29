@@ -9,6 +9,9 @@ use crate::core::images::ImageStore;
 use crate::core::storage::{SETTINGS, Storage, StorageError};
 use crate::dto::Settings;
 
+/// The key for whether the preview is folded away.
+pub const COMPACT: &str = "compact";
+
 pub struct AppState {
     storage: Mutex<Storage>,
     /// The same as in the storage. Locked only for a moment, also while the storage is locked.

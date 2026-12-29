@@ -1,22 +1,22 @@
 //! Commands for pasting an item, and for folding and closing the popup.
 
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, PoisonError, TryLockError};
 use std::thread::sleep;
 use std::time::Duration;
 
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, State};
 use windows::Win32::Foundation::HWND;
 
+use crate::commands::history::announce;
 use crate::core::clipboard::Clipboard;
 use crate::core::paster::{self, Formats};
 use crate::dto::{PasteMode, PasteOutcome};
-use crate::state::{AppState, now_ms};
+use crate::state::{AppState, COMPACT, now_ms};
 use crate::window::{self, Popup};
 
 /// Other programs that hold the clipboard usually let go sooner.
 const OPEN_PATIENCE: Duration = Duration::from_millis(100);
-/// Gives the target time to put its cursor back. Fixed until the settings screen exists (M6).
-const PASTE_DELAY: Duration = Duration::from_millis(40);
 
 /// The popup stays open when the item is only copied, so that it can say so.
 #[tauri::command(async)]
@@ -39,8 +39,7 @@ pub fn execute_paste(
 
     let used = state.storage().mark_used(id, now_ms());
     match used {
-        // Fails only while the app is closing.
-        Ok(_) => drop(app.emit("clipboard:updated", id)),
+        Ok(_) => announce(&app),
         Err(e) => eprintln!("a pasted item was not moved to the top: {e}"),
     }
 
@@ -52,7 +51,9 @@ pub fn execute_paste(
         return Ok(PasteOutcome::Copied);
     }
     window::hide(&app);
-    sleep(PASTE_DELAY);
+    // Gives the target time to put its cursor back.
+    let delay = state.settings().paste_delay_ms;
+    sleep(Duration::from_millis(delay.into()));
     Ok(if paster::paste_into(target) {
         PasteOutcome::Pasted
     } else {
@@ -80,8 +81,29 @@ fn copy(app: &AppHandle, formats: &Formats) -> Result<(), String> {
 
 /// Folds the preview away, or shows it again.
 #[tauri::command(async)]
-pub fn set_compact(app: AppHandle, compact: bool) -> Result<(), String> {
+pub fn set_compact(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    compact: bool,
+) -> Result<(), String> {
+    // Only the next start would miss it.
+    if let Err(e) = state.storage().set_value(COMPACT, &compact, now_ms()) {
+        eprintln!("the size of the popup was not saved: {e}");
+    }
     window::set_compact(&app, compact).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn get_compact(popup: State<'_, Popup>) -> Result<bool, String> {
+    Ok(popup.compact.load(Ordering::Relaxed))
+}
+
+/// Keeps the popup open while another window is used, until it is closed or opened again.
+/// Not `async`, so that two calls cannot change places.
+#[tauri::command]
+pub fn keep_open(popup: State<'_, Popup>, keep: bool) -> Result<(), String> {
+    popup.keep_open(keep);
+    Ok(())
 }
 
 /// Waits for the Esc that closes the popup, so that the other window does not receive it too.

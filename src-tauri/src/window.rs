@@ -12,6 +12,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetWindowRect, SetForegroundWindow,
 };
 
+use crate::dto::Theme;
+
 const LABEL: &str = "main";
 // The same size as in tauri.conf.json.
 const WIDTH: f64 = 680.0;
@@ -34,8 +36,9 @@ pub struct Popup {
     session: Mutex<Session>,
     /// Held while an item is being pasted, so that a second press cannot paste it twice.
     pub pasting: Mutex<()>,
-    /// Kept until the app ends.
-    compact: AtomicBool,
+    pub compact: AtomicBool,
+    /// Whether the popup stays when another window is chosen, as the settings do.
+    keeps_open: AtomicBool,
 }
 
 impl Popup {
@@ -64,8 +67,18 @@ impl Popup {
         self.session().number == number
     }
 
+    /// Lasts until the session ends.
+    pub fn keep_open(&self, keep: bool) {
+        self.keeps_open.store(keep, Ordering::Relaxed);
+    }
+
+    fn stays_open(&self) -> bool {
+        self.keeps_open.load(Ordering::Relaxed)
+    }
+
     /// Also ends the previous session, and returns its target.
     fn start(&self, target: Option<HWND>) -> Option<HWND> {
+        self.keep_open(false);
         let mut session = self.session();
         session.number += 1;
         let previous = session.target.take();
@@ -111,6 +124,13 @@ pub fn open(app: &AppHandle, target: Option<HWND>) {
     }
 }
 
+/// The page replaces the list with the settings.
+pub fn open_settings(app: &AppHandle) {
+    open(app, None);
+    // Fails only while the app is closing.
+    let _ = app.emit("settings:shown", ());
+}
+
 fn show(app: &AppHandle, target: Option<HWND>) -> tauri::Result<()> {
     let window = find(app).ok_or(tauri::Error::WindowNotFound)?;
     if let Some(monitor) = monitor(&window, target)? {
@@ -119,6 +139,16 @@ fn show(app: &AppHandle, target: Option<HWND>) -> tauri::Result<()> {
     window.show()?;
     window.set_focus()?;
     window.emit("popup:shown", ())
+}
+
+/// Also changes `prefers-color-scheme` for the page.
+pub fn set_theme(app: &AppHandle, theme: Theme) -> tauri::Result<()> {
+    let window = find(app).ok_or(tauri::Error::WindowNotFound)?;
+    window.set_theme(match theme {
+        Theme::System => None,
+        Theme::Light => Some(tauri::Theme::Light),
+        Theme::Dark => Some(tauri::Theme::Dark),
+    })
 }
 
 /// Folds the preview away, or shows it again.
@@ -172,6 +202,7 @@ pub fn on_event(window: &Window, event: &WindowEvent) {
                 let page: &Webview = popup.as_ref();
                 let _ = page.set_focus();
             }
+            _ if window.state::<Popup>().stays_open() => {}
             _ => hide(window.app_handle()),
         },
         WindowEvent::CloseRequested { api, .. } => {
@@ -236,6 +267,19 @@ mod tests {
         assert!(!popup.is_current(first) && popup.current().1.is_none());
         popup.start(Some(window));
         assert!(!popup.is_current(first));
+    }
+
+    #[test]
+    fn a_new_session_does_not_stay_open() {
+        let popup = Popup::default();
+        popup.start(None);
+        popup.keep_open(true);
+        assert!(popup.stays_open());
+        popup.start(None);
+        assert!(!popup.stays_open());
+        popup.keep_open(true);
+        popup.end();
+        assert!(!popup.stays_open());
     }
 
     #[test]

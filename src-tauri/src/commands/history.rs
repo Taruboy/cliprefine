@@ -33,7 +33,7 @@ pub fn toggle_pin(
 ) -> Result<bool, String> {
     let toggled = state.storage().toggle_pin(id).map_err(|e| e.to_string())?;
     let is_pinned = toggled.ok_or("항목을 찾을 수 없습니다.")?;
-    announce(&app, id);
+    announce(&app);
     Ok(is_pinned)
 }
 
@@ -41,11 +41,20 @@ pub fn toggle_pin(
 #[tauri::command(async)]
 pub fn delete_item(app: AppHandle, state: State<'_, Arc<AppState>>, id: i64) -> Result<(), String> {
     state.delete(id).map_err(|e| e.to_string())?;
-    announce(&app, id);
+    announce(&app);
     Ok(())
 }
 
-fn announce(app: &AppHandle, id: i64) {
+/// Keeps pinned items.
+#[tauri::command(async)]
+pub fn clear_history(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result<(), String> {
+    state.clear().map_err(|e| e.to_string())?;
+    announce(&app);
+    Ok(())
+}
+
+/// Makes the page load the list again.
+pub fn announce(app: &AppHandle) {
     // Fails only while the app is closing, when nobody is listening anymore.
-    let _ = app.emit("clipboard:updated", id);
+    let _ = app.emit("clipboard:updated", ());
 }

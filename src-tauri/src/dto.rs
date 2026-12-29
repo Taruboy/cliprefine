@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::shortcut;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ContentType {
@@ -132,11 +134,12 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// Whether the numbers make sense. The list shows at most 2000 items.
+    /// Whether the app can work with every value. The list shows at most 2000 items.
     pub fn is_valid(&self) -> bool {
         (100..=2000).contains(&self.max_items)
             && (1..=365).contains(&self.retention_days)
             && self.paste_delay_ms <= 1000
+            && shortcut::parse(&self.shortcut).is_some()
     }
 }
 
@@ -177,6 +180,7 @@ mod tests {
             |s| s.retention_days = 0,
             |s| s.retention_days = 366,
             |s| s.paste_delay_ms = 1001,
+            |s| s.shortcut = "Alt+3".into(),
         ] {
             assert!(!changed(change));
         }

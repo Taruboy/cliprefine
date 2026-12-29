@@ -17,10 +17,11 @@ struct PauseItem(CheckMenuItem<Wry>);
 
 pub fn create(app: &App) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "열기", true, None::<&str>)?;
+    let settings = MenuItem::with_id(app, "settings", "설정", true, None::<&str>)?;
     let pause = CheckMenuItem::with_id(app, "pause", "수집 일시정지", true, false, None::<&str>)?;
     let line = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, "quit", "종료", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &pause, &line, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &settings, &pause, &line, &quit])?;
 
     app.manage(PauseItem(pause));
 
@@ -30,6 +31,7 @@ pub fn create(app: &App) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => window::open(app, None),
+            "settings" => window::open_settings(app),
             "pause" => {
                 toggle_pause(app);
             }

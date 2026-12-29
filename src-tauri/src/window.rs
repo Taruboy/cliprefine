@@ -1,10 +1,11 @@
 //! The popup: where it appears, and which window gets the focus back.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use tauri::{
-    AppHandle, Emitter, Manager, Monitor, PhysicalPosition, PhysicalRect, WebviewWindow, Window,
-    WindowEvent,
+    AppHandle, Emitter, Manager, Monitor, PhysicalPosition, PhysicalRect, PhysicalSize, Webview,
+    WebviewWindow, Window, WindowEvent,
 };
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -15,6 +16,8 @@ const LABEL: &str = "main";
 // The same size as in tauri.conf.json.
 const WIDTH: f64 = 680.0;
 const HEIGHT: f64 = 460.0;
+/// Only the list, without the preview beside it.
+const COMPACT_WIDTH: f64 = 380.0;
 
 /// What the popup was opened for. Closing it ends the session, and with it a paste that has
 /// not reached the other window yet.
@@ -31,6 +34,8 @@ pub struct Popup {
     session: Mutex<Session>,
     /// Held while an item is being pasted, so that a second press cannot paste it twice.
     pub pasting: Mutex<()>,
+    /// Kept until the app ends.
+    compact: AtomicBool,
 }
 
 impl Popup {
@@ -45,6 +50,14 @@ impl Popup {
             session.number,
             session.target.map(|window| HWND(window as _)),
         )
+    }
+
+    fn width(&self) -> f64 {
+        if self.compact.load(Ordering::Relaxed) {
+            COMPACT_WIDTH
+        } else {
+            WIDTH
+        }
     }
 
     pub fn is_current(&self, number: u64) -> bool {
@@ -69,10 +82,19 @@ pub fn find(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window(LABEL)
 }
 
-/// Opens the popup over the active window, or closes it again.
+/// Whether the popup is the window that receives the keys.
+fn is_active(app: &AppHandle) -> bool {
+    // SAFETY: no pointers are involved.
+    let active = unsafe { GetForegroundWindow() };
+    find(app).is_some_and(|window| {
+        window.is_visible().unwrap_or(false) && window.hwnd().is_ok_and(|own| own.0 == active.0)
+    })
+}
+
+/// Opens the popup over the active window, or closes it again. A popup that is visible behind
+/// the user's work opens again for the window in front.
 pub fn toggle(app: &AppHandle) {
-    let is_open = find(app).is_some_and(|window| window.is_visible().unwrap_or(false));
-    if is_open {
+    if is_active(app) {
         dismiss(app);
         return;
     }
@@ -92,11 +114,32 @@ pub fn open(app: &AppHandle, target: Option<HWND>) {
 fn show(app: &AppHandle, target: Option<HWND>) -> tauri::Result<()> {
     let window = find(app).ok_or(tauri::Error::WindowNotFound)?;
     if let Some(monitor) = monitor(&window, target)? {
-        window.set_position(position(monitor.work_area(), monitor.scale_factor()))?;
+        place(app, &window, &monitor)?;
     }
     window.show()?;
     window.set_focus()?;
     window.emit("popup:shown", ())
+}
+
+/// Folds the preview away, or shows it again.
+pub fn set_compact(app: &AppHandle, compact: bool) -> tauri::Result<()> {
+    app.state::<Popup>()
+        .compact
+        .store(compact, Ordering::Relaxed);
+    let window = find(app).ok_or(tauri::Error::WindowNotFound)?;
+    match window.current_monitor()? {
+        Some(monitor) => place(app, &window, &monitor),
+        // The next `show` finds the right place.
+        None => Ok(()),
+    }
+}
+
+/// Moves first: Windows changes the size on the way to a screen with another scale.
+fn place(app: &AppHandle, window: &WebviewWindow, monitor: &Monitor) -> tauri::Result<()> {
+    let width = app.state::<Popup>().width();
+    let bounds = bounds(monitor.work_area(), monitor.scale_factor(), width);
+    window.set_position(bounds.position)?;
+    window.set_size(bounds.size)
 }
 
 /// Hides the popup and returns to the window that was active before.
@@ -112,15 +155,25 @@ pub fn dismiss(app: &AppHandle) {
 pub fn hide(app: &AppHandle) {
     app.state::<Popup>().end();
     if let Some(window) = find(app) {
-        // Fails only while the app is closing.
+        // Both fail only while the app is closing.
         let _ = window.hide();
+        // The page must not keep what it showed, or the next opening would start with it.
+        let _ = window.emit("popup:hidden", ());
     }
 }
 
 /// The app lives in the tray, so its window is only ever hidden.
 pub fn on_event(window: &Window, event: &WindowEvent) {
     match event {
-        WindowEvent::Focused(false) => hide(window.app_handle()),
+        WindowEvent::Focused(false) => match find(window.app_handle()) {
+            // An event from before the popup was opened again, or the focus only left the page.
+            // With the focus back on the page, leaving the popup is noticed later.
+            Some(popup) if is_active(window.app_handle()) => {
+                let page: &Webview = popup.as_ref();
+                let _ = page.set_focus();
+            }
+            _ => hide(window.app_handle()),
+        },
         WindowEvent::CloseRequested { api, .. } => {
             api.prevent_close();
             dismiss(window.app_handle());
@@ -150,18 +203,27 @@ fn center(window: HWND) -> Option<(f64, f64)> {
 }
 
 /// Centered, with its top at 23% of the height, or higher when it would not fit below that.
-fn position(area: &PhysicalRect<i32, u32>, scale: f64) -> PhysicalPosition<i32> {
-    let (left, top) = (area.position.x, area.position.y);
-    let (width, height) = (area.size.width as i32, area.size.height as i32);
-    let x = left + (width - (WIDTH * scale) as i32) / 2;
-    let lowest = top + height - (HEIGHT * scale) as i32;
-    PhysicalPosition::new(x, (top + height * 23 / 100).min(lowest).max(top))
+/// Never larger than the screen's free area.
+fn bounds(area: &PhysicalRect<i32, u32>, scale: f64, width: f64) -> PhysicalRect<i32, u32> {
+    let free = area.size;
+    let size = PhysicalSize::new(
+        ((width * scale) as u32).min(free.width),
+        ((HEIGHT * scale) as u32).min(free.height),
+    );
+    let left = (free.width - size.width) / 2;
+    let top = (free.height * 23 / 100).min(free.height - size.height);
+    PhysicalRect {
+        position: PhysicalPosition::new(
+            area.position.x + left as i32,
+            area.position.y + top as i32,
+        ),
+        size,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tauri::PhysicalSize;
 
     #[test]
     fn closing_or_reopening_the_popup_ends_its_session() {
@@ -178,18 +240,27 @@ mod tests {
 
     #[test]
     fn the_popup_fits_on_every_screen() {
-        for (x, y, width, height, scale, expected) in [
-            (0, 0, 1920, 1032, 1.0, (620, 237)),
-            (-2560, 0, 2560, 1400, 1.5, (-1790, 322)),
-            (0, 0, 1366, 728, 1.25, (258, 153)),
-            (0, 40, 800, 400, 1.0, (60, 40)),
+        let area = |x, y, width, height| PhysicalRect {
+            position: PhysicalPosition::new(x, y),
+            size: PhysicalSize::new(width, height),
+        };
+        let full_hd = area(0, 0, 1920, 1032);
+        for (area, scale, width, expected) in [
+            (full_hd, 1.0, 680.0, (620, 237, 680, 460)),
+            (
+                area(-2560, 0, 2560, 1400),
+                1.5,
+                680.0,
+                (-1790, 322, 1020, 690),
+            ),
+            (area(0, 0, 1366, 728), 1.25, 680.0, (258, 153, 850, 575)),
+            (area(0, 40, 800, 400), 1.0, 680.0, (60, 40, 680, 400)),
+            (area(0, 0, 1080, 1872), 1.75, 680.0, (0, 430, 1080, 805)),
+            (full_hd, 1.0, 380.0, (770, 237, 380, 460)),
         ] {
-            let area = PhysicalRect {
-                position: PhysicalPosition::new(x, y),
-                size: PhysicalSize::new(width, height),
-            };
-            let found = position(&area, scale);
-            assert_eq!((found.x, found.y), expected);
+            let PhysicalRect { position, size } = bounds(&area, scale, width);
+            let found = (position.x, position.y, size.width, size.height);
+            assert_eq!(found, expected);
         }
     }
 }

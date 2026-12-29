@@ -1,4 +1,4 @@
-//! Commands for pasting an item and closing the popup.
+//! Commands for pasting an item, and for folding and closing the popup.
 
 use std::sync::{Arc, TryLockError};
 use std::thread::sleep;
@@ -69,6 +69,12 @@ fn copy(app: &AppHandle, formats: &Formats) -> Result<(), String> {
     clipboard
         .replace(formats)
         .map_err(|e| format!("클립보드에 쓰지 못했습니다. {e}"))
+}
+
+/// Folds the preview away, or shows it again.
+#[tauri::command(async)]
+pub fn set_compact(app: AppHandle, compact: bool) -> Result<(), String> {
+    window::set_compact(&app, compact).map_err(|e| e.to_string())
 }
 
 /// Waits for the Esc that closes the popup, so that the other window does not receive it too.

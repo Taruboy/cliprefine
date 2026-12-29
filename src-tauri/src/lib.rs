@@ -69,16 +69,18 @@ fn start(app: &App) -> Result<(), String> {
             }
         });
     if shortcut.is_err() {
-        // On its own thread, so that the app can already be used.
+        // On its own thread, so that the app can already be used. The popup stays closed, because
+        // it would cover the warning.
         std::thread::spawn(|| {
             show_warning(&format!(
                 "다른 프로그램이 {SHORTCUT}를 쓰고 있어 단축키를 켤 수 없습니다. \
                  작업 표시줄의 ClipRefine 아이콘을 눌러 열 수 있습니다."
             ));
         });
+    } else {
+        // Without this, starting the app would look as if nothing happened.
+        window::open(app.handle(), None);
     }
-    // Without this, starting the app would look as if nothing happened.
-    window::open(app.handle(), None);
     Ok(())
 }
 
@@ -125,6 +127,7 @@ pub fn run() {
             commands::history::toggle_pin,
             commands::paste::execute_paste,
             commands::paste::hide_popup,
+            commands::paste::set_compact,
             commands::refine::get_item_preview,
             commands::settings::toggle_pause,
         ])

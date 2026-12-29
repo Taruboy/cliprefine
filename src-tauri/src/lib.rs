@@ -1,3 +1,4 @@
+pub mod autostart;
 mod commands;
 pub mod core;
 pub mod dto;
@@ -121,7 +122,6 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .plugin(tauri_plugin_autostart::Builder::new().arg(HIDDEN).build())
         .manage(Popup::default())
         .on_window_event(window::on_event)
         .register_asynchronous_uri_scheme_protocol(images::SCHEME, |context, request, responder| {

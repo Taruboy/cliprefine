@@ -3,13 +3,12 @@
 use std::sync::Arc;
 
 use tauri::{AppHandle, State};
-use tauri_plugin_autostart::ManagerExt;
 
 use crate::commands::history::announce;
 use crate::core::security::program_name;
 use crate::dto::AppSettingsDto;
 use crate::state::{AppState, now_ms};
-use crate::{shortcut, tray, window};
+use crate::{autostart as launcher, shortcut, tray, window};
 
 /// Returns whether capturing is paused now.
 #[tauri::command(async)]
@@ -18,14 +17,11 @@ pub fn toggle_pause(app: AppHandle) -> Result<bool, String> {
 }
 
 #[tauri::command(async)]
-pub fn get_settings(
-    app: AppHandle,
-    state: State<'_, Arc<AppState>>,
-) -> Result<AppSettingsDto, String> {
+pub fn get_settings(state: State<'_, Arc<AppState>>) -> Result<AppSettingsDto, String> {
     let excluded_apps = state.storage().excluded_apps().map_err(|e| e.to_string())?;
     Ok(AppSettingsDto {
         settings: state.settings(),
-        autostart: app.autolaunch().is_enabled().unwrap_or(false),
+        autostart: launcher::is_enabled().unwrap_or(false),
         excluded_apps,
     })
 }
@@ -67,16 +63,11 @@ pub fn update_settings(
     }
     announce(&app);
 
-    let launcher = app.autolaunch();
-    if launcher.is_enabled().ok() == Some(autostart) {
+    if launcher::is_enabled() == Ok(autostart) {
         return Ok(());
     }
-    let changed = if autostart {
-        launcher.enable()
-    } else {
-        launcher.disable()
-    };
-    changed.map_err(|e| format!("다른 설정은 저장했지만 자동 실행을 바꾸지 못했습니다. {e}"))
+    launcher::set(autostart)
+        .map_err(|e| format!("다른 설정은 저장했지만 자동 실행을 바꾸지 못했습니다. {e}"))
 }
 
 /// How many items these limits would remove right now.

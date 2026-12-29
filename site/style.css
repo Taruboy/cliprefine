@@ -15,12 +15,13 @@
 }
 
 html {
-  background: var(--band);
+  background: var(--hp-page);
   scroll-padding-top: 88px;
 }
 
 body {
   margin: 0;
+  background: var(--band);
   color: var(--hp-body);
   font: 400 17px/1.6 var(--font-sans);
   word-break: keep-all;
@@ -104,6 +105,7 @@ b {
 .skip {
   position: absolute;
   left: -999rem;
+  background: var(--hp-raised);
 }
 
 .skip:focus {
@@ -112,7 +114,6 @@ b {
   z-index: 11;
   padding: 8px 16px;
   border-radius: var(--radius-button);
-  background: var(--hp-raised);
 }
 
 /* Navigation */

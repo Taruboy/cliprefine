@@ -144,10 +144,16 @@ pub fn open_settings(app: &AppHandle) {
 
 fn show(app: &AppHandle, target: Option<HWND>) -> tauri::Result<()> {
     let window = find(app).ok_or(tauri::Error::WindowNotFound)?;
-    if let Some(monitor) = monitor(&window, target)? {
-        place(app, &window, &monitor)?;
+    let monitor = monitor(&window, target)?;
+    if let Some(monitor) = &monitor {
+        place(app, &window, monitor)?;
     }
     window.show()?;
+    // Windows may report the scale of another screen only now, and the window then grows or shrinks
+    // by it although it already has the right size.
+    if let Some(monitor) = &monitor {
+        place(app, &window, monitor)?;
+    }
     window.set_focus()?;
     window.emit("popup:shown", ())
 }

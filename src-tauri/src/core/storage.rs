@@ -405,13 +405,15 @@ impl Storage {
         Ok(apps.collect::<rusqlite::Result<_>>()?)
     }
 
-    pub fn is_excluded(&self, exe: &str) -> Result<bool> {
-        // Lowercasing here also covers letters that SQLite's NOCASE leaves alone.
-        let exe = exe.to_lowercase();
-        Ok(self
-            .excluded_apps()?
-            .iter()
-            .any(|app| app.to_lowercase() == exe))
+    /// The programs that were copied from, the most recent first.
+    pub fn source_apps(&self) -> Result<Vec<String>> {
+        let mut statement = self.conn.prepare(
+            "SELECT source_app_exe, MAX(last_used_at) AS last FROM clipboard_items
+             WHERE source_app_exe IS NOT NULL
+             GROUP BY source_app_exe COLLATE NOCASE ORDER BY last DESC LIMIT 50",
+        )?;
+        let apps = statement.query_map([], |row| row.get(0))?;
+        Ok(apps.collect::<rusqlite::Result<_>>()?)
     }
 }
 
@@ -1103,10 +1105,22 @@ mod tests {
         )
         .unwrap();
         assert_eq!(s.excluded_apps().unwrap(), ["KeePass.exe", "notepad.exe"]);
-        assert!(s.is_excluded("Notepad.exe").unwrap());
-        assert!(!s.is_excluded("code.exe").unwrap());
         s.save_settings(&settings, &["code.exe".into()], 2).unwrap();
-        assert!(!s.is_excluded("notepad.exe").unwrap());
+        assert_eq!(s.excluded_apps().unwrap(), ["code.exe"]);
+    }
+
+    #[test]
+    fn suggests_the_apps_copied_from_most_recently() {
+        let (_d, s) = open();
+        for (at, exe) in [(1, "a.exe"), (2, "b.exe"), (3, "A.EXE"), (4, "")] {
+            let mut item = text(&at.to_string(), "본문");
+            item.source_app_exe = (!exe.is_empty()).then(|| exe.into());
+            s.upsert(&item, at).unwrap();
+        }
+        let apps = s.source_apps().unwrap();
+        assert_eq!(apps.len(), 2);
+        assert!(apps[0].eq_ignore_ascii_case("a.exe"));
+        assert_eq!(apps[1], "b.exe");
     }
 
     #[test]

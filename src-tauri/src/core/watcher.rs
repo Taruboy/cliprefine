@@ -183,11 +183,12 @@ fn read(state: &AppState, window: HWND) -> Option<Copied> {
     }
     // The active program is usually, but not always, the one that owns the clipboard.
     // SAFETY: no pointers are involved.
-    let (owner, active) = unsafe {
-        let owner = GetClipboardOwner().ok().and_then(exe_name);
-        (owner, exe_name(GetForegroundWindow()))
-    };
-    let apps = [owner, active];
+    let windows = unsafe { [GetClipboardOwner().ok(), Some(GetForegroundWindow())] };
+    let windows = windows.into_iter().flatten();
+    let apps: Vec<_> = windows
+        .filter(|window| !window.is_invalid())
+        .map(exe_name)
+        .collect();
     if !security::allows_capture(state, &apps) || security::is_marked_private(&clipboard) {
         return None;
     }
@@ -212,12 +213,11 @@ fn read(state: &AppState, window: HWND) -> Option<Copied> {
             .read(named_format("HTML Format"), MAX_TEXT_BLOCK)
             .map(|data| utf8_text(&data));
     }
-    let [owner, active] = apps;
     Some(Copied {
         text,
         html,
         image,
-        source_exe: owner.or(active),
+        source_exe: apps.into_iter().flatten().next(),
     })
 }
 

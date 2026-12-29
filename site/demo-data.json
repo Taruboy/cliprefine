@@ -1,0 +1,821 @@
+{
+  "address": {
+    "item": {
+      "content_type": "plain_text",
+      "has_refinement": false,
+      "id": 7,
+      "is_pinned": false,
+      "is_sensitive": false,
+      "metadata_json": "{}",
+      "preview_snippet": "회의실 예약은 3층 안내 데스크에서 받아요",
+      "source_app_exe": null,
+      "source_app_name": "카카오톡",
+      "thumb_path": null
+    },
+    "preview": {
+      "actions": [],
+      "content_type": "plain_text",
+      "default_refined_text": null,
+      "diff_segments": [],
+      "id": 7,
+      "image_path": null,
+      "is_sensitive": false,
+      "raw_text": "회의실 예약은 3층 안내 데스크에서 받아요"
+    },
+    "results": {},
+    "revealed": {
+      "actions": [],
+      "content_type": "plain_text",
+      "default_refined_text": null,
+      "diff_segments": [],
+      "id": 7,
+      "image_path": null,
+      "is_sensitive": false,
+      "raw_text": "회의실 예약은 3층 안내 데스크에서 받아요"
+    },
+    "text": "회의실 예약은 3층 안내 데스크에서 받아요"
+  },
+  "color": {
+    "item": {
+      "content_type": "color",
+      "has_refinement": true,
+      "id": 4,
+      "is_pinned": false,
+      "is_sensitive": false,
+      "metadata_json": "{}",
+      "preview_snippet": "#1D5B2A",
+      "source_app_exe": null,
+      "source_app_name": "Figma",
+      "thumb_path": null
+    },
+    "preview": {
+      "actions": [
+        {
+          "id": "color_toggle_hex_rgb",
+          "is_default": true,
+          "label": "HEX/RGB 변환"
+        },
+        {
+          "id": "color_hsl",
+          "is_default": false,
+          "label": "HSL로"
+        },
+        {
+          "id": "color_hex_no_hash",
+          "is_default": false,
+          "label": "# 없는 HEX"
+        }
+      ],
+      "content_type": "color",
+      "default_refined_text": "rgb(29, 91, 42)",
+      "diff_segments": [
+        {
+          "kind": "delete",
+          "text": "#1D5B2A"
+        },
+        {
+          "kind": "insert",
+          "text": "rgb(29, 91, 42)"
+        }
+      ],
+      "id": 4,
+      "image_path": null,
+      "is_sensitive": false,
+      "raw_text": "#1D5B2A"
+    },
+    "results": {
+      "color_hex_no_hash": "1D5B2A",
+      "color_hsl": "hsl(133, 52%, 24%)",
+      "color_toggle_hex_rgb": "rgb(29, 91, 42)"
+    },
+    "revealed": {
+      "actions": [
+        {
+          "id": "color_toggle_hex_rgb",
+          "is_default": true,
+          "label": "HEX/RGB 변환"
+        },
+        {
+          "id": "color_hsl",
+          "is_default": false,
+          "label": "HSL로"
+        },
+        {
+          "id": "color_hex_no_hash",
+          "is_default": false,
+          "label": "# 없는 HEX"
+        }
+      ],
+      "content_type": "color",
+      "default_refined_text": "rgb(29, 91, 42)",
+      "diff_segments": [
+        {
+          "kind": "delete",
+          "text": "#1D5B2A"
+        },
+        {
+          "kind": "insert",
+          "text": "rgb(29, 91, 42)"
+        }
+      ],
+      "id": 4,
+      "image_path": null,
+      "is_sensitive": false,
+      "raw_text": "#1D5B2A"
+    },
+    "text": "#1D5B2A"
+  },
+  "json": {
+    "item": {
+      "content_type": "code_json",
+      "has_refinement": true,
+      "id": 3,
+      "is_pinned": false,
+      "is_sensitive": false,
+      "metadata_json": "{}",
+      "preview_snippet": "{\"name\":\"keyboard\",\"price\":89000,\"tags\":[\"mint\",\"tkl\"],\"stock\":true}",
+      "source_app_exe": null,
+      "source_app_name": "Postman",
+      "thumb_path": null
+    },
+    "preview": {
+      "actions": [
+        {
+          "id": "json_pretty",
+          "is_default": true,
+          "label": "보기 좋게 정리"
+        }
+      ],
+      "content_type": "code_json",
+      "default_refined_text": "{\n  \"name\": \"keyboard\",\n  \"price\": 89000,\n  \"tags\": [\n    \"mint\",\n    \"tkl\"\n  ],\n  \"stock\": true\n}",
+      "diff_segments": [
+        {
+          "kind": "equal",
+          "text": "{"
+        },
+        {
+          "kind": "insert",
+          "text": "\n  "
+        },
+        {
+          "kind": "equal",
+          "text": "\"name\":"
+        },
+        {
+          "kind": "insert",
+          "text": " "
+        },
+        {
+          "kind": "equal",
+          "text": "\"keyboard\","
+        },
+        {
+          "kind": "insert",
+          "text": "\n  "
+        },
+        {
+          "kind": "equal",
+          "text": "\"price\":"
+        },
+        {
+          "kind": "insert",
+          "text": " "
+        },
+        {
+          "kind": "equal",
+          "text": "89000,"
+        },
+        {
+          "kind": "insert",
+          "text": "\n  "
+        },
+        {
+          "kind": "equal",
+          "text": "\"tags\":"
+        },
+        {
+          "kind": "insert",
+          "text": " "
+        },
+        {
+          "kind": "equal",
+          "text": "["
+        },
+        {
+          "kind": "insert",
+          "text": "\n    "
+        },
+        {
+          "kind": "equal",
+          "text": "\"mint\","
+        },
+        {
+          "kind": "insert",
+          "text": "\n    "
+        },
+        {
+          "kind": "equal",
+          "text": "\"tkl\""
+        },
+        {
+          "kind": "insert",
+          "text": "\n  "
+        },
+        {
+          "kind": "equal",
+          "text": "],"
+        },
+        {
+          "kind": "insert",
+          "text": "\n  "
+        },
+        {
+          "kind": "equal",
+          "text": "\"stock\":"
+        },
+        {
+          "kind": "insert",
+          "text": " "
+        },
+        {
+          "kind": "equal",
+          "text": "true"
+        },
+        {
+          "kind": "insert",
+          "text": "\n"
+        },
+        {
+          "kind": "equal",
+          "text": "}"
+        }
+      ],
+      "id": 3,
+      "image_path": null,
+      "is_sensitive": false,
+      "raw_text": "{\"name\":\"keyboard\",\"price\":89000,\"tags\":[\"mint\",\"tkl\"],\"stock\":true}"
+    },
+    "results": {
+      "json_pretty": "{\n  \"name\": \"keyboard\",\n  \"price\": 89000,\n  \"tags\": [\n    \"mint\",\n    \"tkl\"\n  ],\n  \"stock\": true\n}"
+    },
+    "revealed": {
+      "actions": [
+        {
+          "id": "json_pretty",
+          "is_default": true,
+          "label": "보기 좋게 정리"
+        }
+      ],
+      "content_type": "code_json",
+      "default_refined_text": "{\n  \"name\": \"keyboard\",\n  \"price\": 89000,\n  \"tags\": [\n    \"mint\",\n    \"tkl\"\n  ],\n  \"stock\": true\n}",
+      "diff_segments": [
+        {
+          "kind": "equal",
+          "text": "{"
+        },
+        {
+          "kind": "insert",
+          "text": "\n  "
+        },
+        {
+          "kind": "equal",
+          "text": "\"name\":"
+        },
+        {
+          "kind": "insert",
+          "text": " "
+        },
+        {
+          "kind": "equal",
+          "text": "\"keyboard\","
+        },
+        {
+          "kind": "insert",
+          "text": "\n  "
+        },
+        {
+          "kind": "equal",
+          "text": "\"price\":"
+        },
+        {
+          "kind": "insert",
+          "text": " "
+        },
+        {
+          "kind": "equal",
+          "text": "89000,"
+        },
+        {
+          "kind": "insert",
+          "text": "\n  "
+        },
+        {
+          "kind": "equal",
+          "text": "\"tags\":"
+        },
+        {
+          "kind": "insert",
+          "text": " "
+        },
+        {
+          "kind": "equal",
+          "text": "["
+        },
+        {
+          "kind": "insert",
+          "text": "\n    "
+        },
+        {
+          "kind": "equal",
+          "text": "\"mint\","
+        },
+        {
+          "kind": "insert",
+          "text": "\n    "
+        },
+        {
+          "kind": "equal",
+          "text": "\"tkl\""
+        },
+        {
+          "kind": "insert",
+          "text": "\n  "
+        },
+        {
+          "kind": "equal",
+          "text": "],"
+        },
+        {
+          "kind": "insert",
+          "text": "\n  "
+        },
+        {
+          "kind": "equal",
+          "text": "\"stock\":"
+        },
+        {
+          "kind": "insert",
+          "text": " "
+        },
+        {
+          "kind": "equal",
+          "text": "true"
+        },
+        {
+          "kind": "insert",
+          "text": "\n"
+        },
+        {
+          "kind": "equal",
+          "text": "}"
+        }
+      ],
+      "id": 3,
+      "image_path": null,
+      "is_sensitive": false,
+      "raw_text": "{\"name\":\"keyboard\",\"price\":89000,\"tags\":[\"mint\",\"tkl\"],\"stock\":true}"
+    },
+    "text": "{\"name\":\"keyboard\",\"price\":89000,\"tags\":[\"mint\",\"tkl\"],\"stock\":true}"
+  },
+  "pdf": {
+    "item": {
+      "content_type": "rich_text",
+      "has_refinement": true,
+      "id": 2,
+      "is_pinned": false,
+      "is_sensitive": false,
+      "metadata_json": "{}",
+      "preview_snippet": "회의는 오후 세 시에 시작하고, 자료는 하루 전까지 공유 폴더에 올려 주세요. 늦는 분은 미리 알려 주시면 발표 순서를 바꿀게요.",
+      "source_app_exe": null,
+      "source_app_name": "Acrobat",
+      "thumb_path": null
+    },
+    "preview": {
+      "actions": [
+        {
+          "id": "text_unbreak",
+          "is_default": true,
+          "label": "줄 합치기"
+        },
+        {
+          "id": "text_plain",
+          "is_default": false,
+          "label": "서식 제거"
+        }
+      ],
+      "content_type": "rich_text",
+      "default_refined_text": "회의는 오후 세 시에 시작하고, 자료는 하루 전까지 공유 폴더에 올려 주세요. 늦는 분은 미리 알려 주시면 발표 순서를 바꿀게요.",
+      "diff_segments": [
+        {
+          "kind": "equal",
+          "text": "회의는 오후 세 시에 시작하고, 자료는 하루 전까지"
+        },
+        {
+          "kind": "delete",
+          "text": "\n"
+        },
+        {
+          "kind": "insert",
+          "text": " "
+        },
+        {
+          "kind": "equal",
+          "text": "공유 폴더에 올려 주세요. 늦는 분은 미리 알려"
+        },
+        {
+          "kind": "delete",
+          "text": "\n"
+        },
+        {
+          "kind": "insert",
+          "text": " "
+        },
+        {
+          "kind": "equal",
+          "text": "주시면 발표 순서를 바꿀게요."
+        }
+      ],
+      "id": 2,
+      "image_path": null,
+      "is_sensitive": false,
+      "raw_text": "회의는 오후 세 시에 시작하고, 자료는 하루 전까지\n공유 폴더에 올려 주세요. 늦는 분은 미리 알려\n주시면 발표 순서를 바꿀게요."
+    },
+    "results": {
+      "text_plain": "회의는 오후 세 시에 시작하고, 자료는 하루 전까지\n공유 폴더에 올려 주세요. 늦는 분은 미리 알려\n주시면 발표 순서를 바꿀게요.",
+      "text_unbreak": "회의는 오후 세 시에 시작하고, 자료는 하루 전까지 공유 폴더에 올려 주세요. 늦는 분은 미리 알려 주시면 발표 순서를 바꿀게요."
+    },
+    "revealed": {
+      "actions": [
+        {
+          "id": "text_unbreak",
+          "is_default": true,
+          "label": "줄 합치기"
+        },
+        {
+          "id": "text_plain",
+          "is_default": false,
+          "label": "서식 제거"
+        }
+      ],
+      "content_type": "rich_text",
+      "default_refined_text": "회의는 오후 세 시에 시작하고, 자료는 하루 전까지 공유 폴더에 올려 주세요. 늦는 분은 미리 알려 주시면 발표 순서를 바꿀게요.",
+      "diff_segments": [
+        {
+          "kind": "equal",
+          "text": "회의는 오후 세 시에 시작하고, 자료는 하루 전까지"
+        },
+        {
+          "kind": "delete",
+          "text": "\n"
+        },
+        {
+          "kind": "insert",
+          "text": " "
+        },
+        {
+          "kind": "equal",
+          "text": "공유 폴더에 올려 주세요. 늦는 분은 미리 알려"
+        },
+        {
+          "kind": "delete",
+          "text": "\n"
+        },
+        {
+          "kind": "insert",
+          "text": " "
+        },
+        {
+          "kind": "equal",
+          "text": "주시면 발표 순서를 바꿀게요."
+        }
+      ],
+      "id": 2,
+      "image_path": null,
+      "is_sensitive": false,
+      "raw_text": "회의는 오후 세 시에 시작하고, 자료는 하루 전까지\n공유 폴더에 올려 주세요. 늦는 분은 미리 알려\n주시면 발표 순서를 바꿀게요."
+    },
+    "text": "회의는 오후 세 시에 시작하고, 자료는 하루 전까지\n공유 폴더에 올려 주세요. 늦는 분은 미리 알려\n주시면 발표 순서를 바꿀게요."
+  },
+  "secret": {
+    "item": {
+      "content_type": "plain_text",
+      "has_refinement": false,
+      "id": 6,
+      "is_pinned": false,
+      "is_sensitive": true,
+      "metadata_json": "{}",
+      "preview_snippet": "스테이징 서버 password: •••••••• ••••••••",
+      "source_app_exe": null,
+      "source_app_name": "메모장",
+      "thumb_path": null
+    },
+    "preview": {
+      "actions": [
+        {
+          "id": "text_unbreak",
+          "is_default": false,
+          "label": "줄 합치기"
+        },
+        {
+          "id": "text_upper",
+          "is_default": false,
+          "label": "대문자로"
+        }
+      ],
+      "content_type": "plain_text",
+      "default_refined_text": null,
+      "diff_segments": [],
+      "id": 6,
+      "image_path": null,
+      "is_sensitive": true,
+      "raw_text": "스테이징 서버\npassword: •••••••• ••••••••"
+    },
+    "results": {
+      "text_unbreak": "스테이징 서버 password: correct horse battery staple",
+      "text_upper": "스테이징 서버\nPASSWORD: CORRECT HORSE BATTERY STAPLE"
+    },
+    "revealed": {
+      "actions": [
+        {
+          "id": "text_unbreak",
+          "is_default": false,
+          "label": "줄 합치기"
+        },
+        {
+          "id": "text_upper",
+          "is_default": false,
+          "label": "대문자로"
+        }
+      ],
+      "content_type": "plain_text",
+      "default_refined_text": null,
+      "diff_segments": [],
+      "id": 6,
+      "image_path": null,
+      "is_sensitive": true,
+      "raw_text": "스테이징 서버\npassword: correct horse battery staple"
+    },
+    "text": "스테이징 서버\npassword: correct horse battery staple"
+  },
+  "spaces": {
+    "item": {
+      "content_type": "plain_text",
+      "has_refinement": true,
+      "id": 8,
+      "is_pinned": false,
+      "is_sensitive": false,
+      "metadata_json": "{}",
+      "preview_snippet": "오늘 할 일을 정리했어요. 내일 할 일은 아래에 적을게요.",
+      "source_app_exe": null,
+      "source_app_name": "Word",
+      "thumb_path": null
+    },
+    "preview": {
+      "actions": [
+        {
+          "id": "text_clean_ws",
+          "is_default": true,
+          "label": "공백 정리"
+        },
+        {
+          "id": "text_unbreak",
+          "is_default": false,
+          "label": "줄 합치기"
+        }
+      ],
+      "content_type": "plain_text",
+      "default_refined_text": "오늘 할 일을 정리했어요.\n\n내일 할 일은 아래에 적을게요.",
+      "diff_segments": [
+        {
+          "kind": "equal",
+          "text": "오늘 할 일을 정리했어요."
+        },
+        {
+          "kind": "delete",
+          "text": "\n\n\n\n\n"
+        },
+        {
+          "kind": "insert",
+          "text": "\n\n"
+        },
+        {
+          "kind": "equal",
+          "text": "내일 할 일은 아래에 적을게요."
+        },
+        {
+          "kind": "delete",
+          "text": "   "
+        }
+      ],
+      "id": 8,
+      "image_path": null,
+      "is_sensitive": false,
+      "raw_text": "오늘 할 일을 정리했어요.\n\n\n\n\n내일 할 일은 아래에 적을게요.   "
+    },
+    "results": {
+      "text_clean_ws": "오늘 할 일을 정리했어요.\n\n내일 할 일은 아래에 적을게요.",
+      "text_unbreak": "오늘 할 일을 정리했어요.\n\n\n\n\n내일 할 일은 아래에 적을게요."
+    },
+    "revealed": {
+      "actions": [
+        {
+          "id": "text_clean_ws",
+          "is_default": true,
+          "label": "공백 정리"
+        },
+        {
+          "id": "text_unbreak",
+          "is_default": false,
+          "label": "줄 합치기"
+        }
+      ],
+      "content_type": "plain_text",
+      "default_refined_text": "오늘 할 일을 정리했어요.\n\n내일 할 일은 아래에 적을게요.",
+      "diff_segments": [
+        {
+          "kind": "equal",
+          "text": "오늘 할 일을 정리했어요."
+        },
+        {
+          "kind": "delete",
+          "text": "\n\n\n\n\n"
+        },
+        {
+          "kind": "insert",
+          "text": "\n\n"
+        },
+        {
+          "kind": "equal",
+          "text": "내일 할 일은 아래에 적을게요."
+        },
+        {
+          "kind": "delete",
+          "text": "   "
+        }
+      ],
+      "id": 8,
+      "image_path": null,
+      "is_sensitive": false,
+      "raw_text": "오늘 할 일을 정리했어요.\n\n\n\n\n내일 할 일은 아래에 적을게요.   "
+    },
+    "text": "오늘 할 일을 정리했어요.\n\n\n\n\n내일 할 일은 아래에 적을게요.   "
+  },
+  "time": {
+    "item": {
+      "content_type": "timestamp",
+      "has_refinement": true,
+      "id": 5,
+      "is_pinned": false,
+      "is_sensitive": false,
+      "metadata_json": "{\"epoch_ms\":1735344000120}",
+      "preview_snippet": "1735344000120",
+      "source_app_exe": null,
+      "source_app_name": "DBeaver",
+      "thumb_path": null
+    },
+    "preview": {
+      "actions": [
+        {
+          "id": "ts_local",
+          "is_default": true,
+          "label": "현지 시각"
+        },
+        {
+          "id": "ts_iso_utc",
+          "is_default": false,
+          "label": "ISO 8601 UTC"
+        }
+      ],
+      "content_type": "timestamp",
+      "default_refined_text": "2024-12-28 09:00:00.120",
+      "diff_segments": [
+        {
+          "kind": "delete",
+          "text": "1735344000120"
+        },
+        {
+          "kind": "insert",
+          "text": "2024-12-28 09:00:00.120"
+        }
+      ],
+      "id": 5,
+      "image_path": null,
+      "is_sensitive": false,
+      "raw_text": "1735344000120"
+    },
+    "results": {
+      "ts_iso_utc": "2024-12-28T00:00:00.120Z",
+      "ts_local": "2024-12-28 09:00:00.120"
+    },
+    "revealed": {
+      "actions": [
+        {
+          "id": "ts_local",
+          "is_default": true,
+          "label": "현지 시각"
+        },
+        {
+          "id": "ts_iso_utc",
+          "is_default": false,
+          "label": "ISO 8601 UTC"
+        }
+      ],
+      "content_type": "timestamp",
+      "default_refined_text": "2024-12-28 09:00:00.120",
+      "diff_segments": [
+        {
+          "kind": "delete",
+          "text": "1735344000120"
+        },
+        {
+          "kind": "insert",
+          "text": "2024-12-28 09:00:00.120"
+        }
+      ],
+      "id": 5,
+      "image_path": null,
+      "is_sensitive": false,
+      "raw_text": "1735344000120"
+    },
+    "text": "1735344000120"
+  },
+  "url": {
+    "item": {
+      "content_type": "url",
+      "has_refinement": true,
+      "id": 1,
+      "is_pinned": false,
+      "is_sensitive": false,
+      "metadata_json": "{\"host\":\"example.com\"}",
+      "preview_snippet": "https://example.com/shop/keyboard?color=green&utm_source=newsletter&utm_medium=email&fbclid=IwAR2x9QdLm4",
+      "source_app_exe": null,
+      "source_app_name": "Chrome",
+      "thumb_path": null
+    },
+    "preview": {
+      "actions": [
+        {
+          "id": "url_clean",
+          "is_default": true,
+          "label": "추적 정보 제거"
+        },
+        {
+          "id": "url_markdown",
+          "is_default": false,
+          "label": "마크다운 링크"
+        }
+      ],
+      "content_type": "url",
+      "default_refined_text": "https://example.com/shop/keyboard?color=green",
+      "diff_segments": [
+        {
+          "kind": "equal",
+          "text": "https://example.com/shop/keyboard?color=green"
+        },
+        {
+          "kind": "delete",
+          "text": "&utm_source=newsletter&utm_medium=email&fbclid=IwAR2x9QdLm4"
+        }
+      ],
+      "id": 1,
+      "image_path": null,
+      "is_sensitive": false,
+      "raw_text": "https://example.com/shop/keyboard?color=green&utm_source=newsletter&utm_medium=email&fbclid=IwAR2x9QdLm4"
+    },
+    "results": {
+      "url_clean": "https://example.com/shop/keyboard?color=green",
+      "url_markdown": "[example.com](https://example.com/shop/keyboard?color=green)"
+    },
+    "revealed": {
+      "actions": [
+        {
+          "id": "url_clean",
+          "is_default": true,
+          "label": "추적 정보 제거"
+        },
+        {
+          "id": "url_markdown",
+          "is_default": false,
+          "label": "마크다운 링크"
+        }
+      ],
+      "content_type": "url",
+      "default_refined_text": "https://example.com/shop/keyboard?color=green",
+      "diff_segments": [
+        {
+          "kind": "equal",
+          "text": "https://example.com/shop/keyboard?color=green"
+        },
+        {
+          "kind": "delete",
+          "text": "&utm_source=newsletter&utm_medium=email&fbclid=IwAR2x9QdLm4"
+        }
+      ],
+      "id": 1,
+      "image_path": null,
+      "is_sensitive": false,
+      "raw_text": "https://example.com/shop/keyboard?color=green&utm_source=newsletter&utm_medium=email&fbclid=IwAR2x9QdLm4"
+    },
+    "text": "https://example.com/shop/keyboard?color=green&utm_source=newsletter&utm_medium=email&fbclid=IwAR2x9QdLm4"
+  }
+}

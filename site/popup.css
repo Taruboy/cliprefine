@@ -1,0 +1,3 @@
+@import "../src/index.css";
+/* Tailwind only looks for class names below the site's own folder. */
+@source "../src";

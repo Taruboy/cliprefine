@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#1d5b2a" />
+    <title>ClipRefine: 복사한 글을 다듬어서 붙여넣는 Windows 클립보드</title>
+    <meta
+      name="description"
+      content="전에 복사한 것을 찾고, 링크의 추적 정보나 어긋난 줄바꿈을 지운 뒤 바로 붙여넣는 Windows용 무료 오픈소스 앱이에요."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="ClipRefine" />
+    <meta property="og:description" content="복사한 글을 다듬어서 붙여넣는 Windows 클립보드" />
+    <meta property="og:url" content="https://taruboy.github.io/cliprefine/" />
+    <meta property="og:image" content="https://taruboy.github.io/cliprefine/og.png" />
+    <link rel="icon" type="image/svg+xml" href="../src-tauri/icons/icon.svg" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">본문으로 가기</a>
+    <header class="hero">
+      <nav class="wrap bar" aria-label="주요 링크">
+        <a class="brand" href="./"><img src="../src-tauri/icons/icon.svg" alt="" width="32" height="32" />ClipRefine</a>
+        <a href="https://github.com/Taruboy/cliprefine">GitHub</a>
+      </nav>
+      <div class="wrap intro">
+        <h1>복사한 글을<br /><span class="change"><del>그대로</del> <ins>다듬어서</ins></span> 붙여넣기</h1>
+        <div class="pitch">
+          <p>
+            <kbd>Alt+V</kbd>를 누르면 전에 복사한 것이 모두 나와요. 링크의 추적 정보나 어긋난 줄바꿈은 지우고, 쓰던 창에
+            바로 붙여넣어요.
+          </p>
+          <p class="actions">
+            <a class="button" href="https://github.com/Taruboy/cliprefine/releases/latest">Windows용 내려받기</a>
+          </p>
+          <p class="note">무료예요. Windows 10과 11(64비트)에서 쓸 수 있고, 화면은 한국어예요.</p>
+        </div>
+      </div>
+      <div class="wrap">
+        <div class="stage" data-scene="url" role="group" aria-label="데모: 링크에서 추적 정보를 지우고 붙여넣기"></div>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="wrap feature">
+        <div class="text">
+          <h2>PDF에서 복사한 글을 한 문단으로</h2>
+          <p>줄 끝마다 끊긴 글을 이어 줘요. 붙여넣기 전에 어디가 바뀌는지 먼저 보여 줘요.</p>
+          <ol class="steps">
+            <li><kbd>Alt+V</kbd>로 열어요</li>
+            <li>바뀌는 부분을 확인해요</li>
+            <li><kbd>Shift+Enter</kbd>로 다듬어서 붙여넣어요</li>
+          </ol>
+        </div>
+        <div class="stage" data-scene="pdf" role="group" aria-label="데모: 줄바꿈이 어긋난 글을 한 문단으로 붙여넣기"></div>
+      </section>
+
+      <section class="wrap feature">
+        <div class="text">
+          <h2>필요한 모양으로 골라서</h2>
+          <p>색상 코드는 RGB나 HSL로, 링크는 마크다운으로 바꿔요. 할 수 있는 작업만 목록에 나와서 외울 것이 없어요.</p>
+          <ol class="steps">
+            <li><kbd>Tab</kbd>으로 작업 목록을 열어요</li>
+            <li>화살표로 골라요</li>
+            <li><kbd>Enter</kbd>로 붙여넣어요</li>
+          </ol>
+        </div>
+        <div class="stage" data-scene="color" role="group" aria-label="데모: 색상 코드를 HSL로 바꿔 붙여넣기"></div>
+      </section>
+
+      <section class="wrap feature">
+        <div class="text">
+          <h2>기억나는 몇 글자로 찾기</h2>
+          <p>열자마자 입력하면 바로 찾아요. 자주 쓰는 것은 <kbd>Ctrl+D</kbd>로 맨 위에 고정할 수 있어요.</p>
+          <ol class="steps">
+            <li><kbd>Alt+V</kbd>로 열어요</li>
+            <li>찾을 글자를 입력해요</li>
+            <li><kbd>Enter</kbd>로 원본을 붙여넣어요</li>
+          </ol>
+        </div>
+        <div class="stage" data-scene="search" role="group" aria-label="데모: 두 글자를 입력해 예전에 복사한 글 찾기"></div>
+      </section>
+
+      <section class="wrap feature">
+        <div class="text">
+          <h2>비밀번호는 가려서</h2>
+          <p>비밀번호와 API 키를 알아보고 목록에서 가려요. 붙여넣을 때는 원래 내용이 들어가요.</p>
+          <ol class="steps">
+            <li>가려진 채로 보여요</li>
+            <li><kbd>Ctrl+R</kbd>로 잠깐 볼 수 있어요</li>
+            <li>한 번 더 누르면 다시 가려요</li>
+          </ol>
+        </div>
+        <div class="stage" data-scene="secret" role="group" aria-label="데모: 가려진 비밀번호를 잠깐 보기"></div>
+      </section>
+
+      <section class="changes">
+        <div class="wrap">
+          <h2>무엇을 복사했는지에 따라 이렇게 바꿔요</h2>
+          <p>실제 앱이 만든 결과예요.</p>
+          <dl id="changes"></dl>
+        </div>
+      </section>
+
+      <section class="wrap privacy">
+        <h2>복사한 내용은 이&nbsp;PC에만 있어요</h2>
+        <ul>
+          <li><strong>보내지 않아요.</strong> 앱에 복사한 내용을 인터넷으로 보내는 기능이 없어요. 계정도 필요 없어요.</li>
+          <li><strong>암호화해서 저장해요.</strong> 기록 파일은 내 Windows 계정으로만 열 수 있어요.</li>
+          <li>
+            <strong>저장하지 않을 앱을 정할 수 있어요.</strong> 비밀번호 관리자가 민감하다고 표시한 내용은 처음부터 저장하지
+            않아요.
+          </li>
+          <li>
+            <strong>모두 알아보지는 못해요.</strong> 평범한 단어로만 된 비밀번호는 가려지지 않을 수 있어요. 이런 앱은 제외
+            목록에 넣어 주세요.
+          </li>
+        </ul>
+      </section>
+
+      <section class="install">
+        <div class="wrap">
+          <h2>설치하기</h2>
+          <ol>
+            <li>
+              <a href="https://github.com/Taruboy/cliprefine/releases/latest">최신 버전</a>에서
+              <code>x64-setup.exe</code>로 끝나는 파일을 받아 실행해요.
+            </li>
+            <li>
+              ‘Windows의 PC 보호’ 창이 뜨면 <b>추가 정보</b>를 누르고 <b>실행</b>을 눌러요. 아직 코드 서명을 하지 않아서 나오는
+              창이에요.
+            </li>
+            <li>아무 글이나 복사하고 <kbd>Alt+V</kbd>를 눌러요.</li>
+          </ol>
+          <a class="button" href="https://github.com/Taruboy/cliprefine/releases/latest">Windows용 내려받기</a>
+        </div>
+      </section>
+    </main>
+
+    <footer class="wrap">
+      <p>MIT 라이선스로 공개한 오픈소스예요.</p>
+      <p>
+        <a href="https://github.com/Taruboy/cliprefine">소스 코드</a>
+        <a href="https://github.com/Taruboy/cliprefine/issues">문제 알리기</a>
+      </p>
+    </footer>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

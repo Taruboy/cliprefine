@@ -8,12 +8,14 @@ mod window;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use tauri::{App, Emitter, Manager};
+use tauri::http::{Response, StatusCode, header};
+use tauri::{App, AppHandle, Emitter, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{MB_ICONWARNING, MB_OK, MessageBoxW};
 use windows::core::{HSTRING, w};
 
+use crate::core::images;
 use crate::core::watcher::Watcher;
 use crate::state::{AppState, now_ms};
 use crate::window::Popup;
@@ -80,6 +82,26 @@ fn start(app: &App) -> Result<(), String> {
     Ok(())
 }
 
+/// Answers the popup's request for an image. `no-store` keeps decrypted images off the disk.
+fn serve_image(app: &AppHandle, path: &str) -> Response<Vec<u8>> {
+    let state = app.try_state::<Arc<AppState>>();
+    let image = state.and_then(|state| state.image(path));
+    let status = match image {
+        Some(_) => StatusCode::OK,
+        None => StatusCode::NOT_FOUND,
+    };
+    let mut response = Response::new(image.unwrap_or_default());
+    *response.status_mut() = status;
+    for (name, value) in [
+        (header::CONTENT_TYPE, "image/png"),
+        (header::CACHE_CONTROL, "no-store"),
+    ] {
+        let value = header::HeaderValue::from_static(value);
+        response.headers_mut().insert(name, value);
+    }
+    response
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -90,6 +112,13 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(Popup::default())
         .on_window_event(window::on_event)
+        .register_asynchronous_uri_scheme_protocol(images::SCHEME, |context, request, responder| {
+            // This runs on the main thread, and a large image takes a while to decrypt.
+            let app = context.app_handle().clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                responder.respond(serve_image(&app, request.uri().path()));
+            });
+        })
         .invoke_handler(tauri::generate_handler![
             commands::history::delete_item,
             commands::history::query_history,

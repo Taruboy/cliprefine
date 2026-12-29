@@ -13,6 +13,7 @@ use rusqlite::{
 
 use crate::core::crypto;
 use crate::core::derive::{self, derive};
+use crate::core::images;
 use crate::dto::{ClipboardItemDto, ContentType, Filter};
 
 const DB_FILE: &str = "cliprefine.db";
@@ -445,11 +446,13 @@ fn stored_item(row: &Row) -> rusqlite::Result<StoredItem> {
 }
 
 fn list_item(row: &Row) -> rusqlite::Result<ClipboardItemDto> {
+    let id = row.get("id")?;
+    let thumb: Option<String> = row.get("thumb_path")?;
     Ok(ClipboardItemDto {
-        id: row.get("id")?,
+        id,
         content_type: row.get("content_type")?,
         preview_snippet: row.get("preview_snippet")?,
-        thumb_path: row.get("thumb_path")?,
+        thumb_path: thumb.map(|_| images::address("thumb", id)),
         metadata_json: row.get("metadata_json")?,
         has_refinement: row.get("has_refinement")?,
         is_sensitive: row.get("is_sensitive")?,
@@ -1072,6 +1075,21 @@ mod tests {
             s.image_files().unwrap(),
             ["i.bin".to_string(), "thumb_i.bin".into()].into()
         );
+    }
+
+    #[test]
+    fn the_list_shows_images_by_address() {
+        let (_d, s) = open();
+        let mut image = text("i", "");
+        image.thumb_path = Some("thumb_i.bin".into());
+        let id = s.upsert(&image, 2).unwrap();
+        s.upsert(&text("t", "글"), 1).unwrap();
+        let items = s.query("", Filter::All, 50, 0).unwrap();
+        assert_eq!(
+            items[0].thumb_path,
+            Some(format!("http://clip-image.localhost/thumb/{id}"))
+        );
+        assert!(items[1].thumb_path.is_none());
     }
 
     #[test]

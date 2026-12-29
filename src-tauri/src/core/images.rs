@@ -51,6 +51,15 @@ fn decode(decoder: impl ImageDecoder) -> Option<RgbaImage> {
     Some(DynamicImage::from_decoder(decoder).ok()?.into_rgba8())
 }
 
+/// The scheme under which the popup reads images. Windows turns it into an address like the one
+/// in `address`.
+pub const SCHEME: &str = "clip-image";
+
+/// Where the popup finds an item's image. `size` is `thumb` or `full`.
+pub fn address(size: &str, id: i64) -> String {
+    format!("http://{SCHEME}.localhost/{size}/{id}")
+}
+
 pub struct EncodedImage {
     pub hash: String,
     pub width: u32,

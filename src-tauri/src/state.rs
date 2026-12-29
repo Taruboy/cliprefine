@@ -55,6 +55,19 @@ impl AppState {
         Ok(())
     }
 
+    /// Returns the PNG for a path of `images::address`. Only items can be asked for, never files.
+    pub fn image(&self, path: &str) -> Option<Vec<u8>> {
+        let (size, id) = path.strip_prefix('/')?.split_once('/')?;
+        // Released before the file is decrypted, which can take a while.
+        let stored = self.storage().get(id.parse().ok()?).ok()??;
+        let file = match size {
+            "full" => stored.item.image_path,
+            "thumb" => stored.item.thumb_path,
+            _ => None,
+        };
+        self.images.load(&file?).ok()
+    }
+
     /// Removes items past the retention limits, with their image files.
     pub fn prune(&self, storage: &Storage, now: i64) -> Result<(), StorageError> {
         let files = storage.gc(MAX_ITEMS, RETENTION_DAYS, now)?;
@@ -101,5 +114,36 @@ mod tests {
         assert!(state.storage().get(id).unwrap().is_none());
         assert!(files.iter().all(|file| state.images.load(file).is_err()));
         state.delete(id).unwrap();
+    }
+
+    #[test]
+    fn images_are_served_by_item_id_only() {
+        let (_d, state) = state();
+        let picture = Snapshot {
+            image: Some(RgbaImage::from_pixel(300, 20, Rgba([255, 0, 0, 255]))),
+            ..Default::default()
+        };
+        let text = Snapshot {
+            text: Some("글".into()),
+            ..Default::default()
+        };
+        let id = save(&state, picture, 1).unwrap().unwrap();
+        let text_id = save(&state, text, 1).unwrap().unwrap();
+
+        let full = state.image(&format!("/full/{id}")).unwrap();
+        let thumb = state.image(&format!("/thumb/{id}")).unwrap();
+        assert_eq!(images::decode_png(&full).unwrap().width(), 300);
+        assert_eq!(images::decode_png(&thumb).unwrap().width(), 240);
+        for path in [
+            "/full/999",
+            "/full/",
+            "/thumb/x",
+            "/key.bin",
+            "/full/../key.bin",
+            "/other/1",
+        ] {
+            assert!(state.image(path).is_none(), "{path}");
+        }
+        assert!(state.image(&format!("/full/{text_id}")).is_none());
     }
 }

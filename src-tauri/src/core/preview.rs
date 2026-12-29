@@ -1,5 +1,6 @@
 //! Describes one item for the preview pane, with its secrets hidden.
 
+use crate::core::images;
 use crate::core::refiner::{self, Source};
 use crate::core::sensitive;
 use crate::core::storage::StoredItem;
@@ -12,7 +13,7 @@ pub fn build(stored: StoredItem, reveal: bool) -> ItemPreviewDto {
         id: stored.id,
         content_type: item.content_type,
         raw_text: None,
-        image_path: item.image_path,
+        image_path: item.image_path.map(|_| images::address("full", stored.id)),
         default_refined_text: None,
         diff_segments: Vec::new(),
         actions: Vec::new(),
@@ -114,6 +115,13 @@ mod tests {
         let p = build(stored("글", true), false);
         assert_eq!(p.default_refined_text.as_deref(), Some("글"));
         assert!(p.diff_segments.len() == 1 && p.diff_segments[0].kind == DiffKind::Equal);
+        assert!(p.image_path.is_none());
+        let mut image = stored("", false);
+        (image.item.raw_text, image.item.image_path) = (None, Some("i.bin".into()));
+        assert_eq!(
+            build(image, false).image_path.as_deref(),
+            Some("http://clip-image.localhost/full/1")
+        );
     }
 
     #[test]

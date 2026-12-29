@@ -9,6 +9,7 @@ import { useKeyboardNav } from "./useKeyboardNav";
 const names = [
   "move",
   "paste",
+  "pasteNumber",
   "setFilter",
   "togglePin",
   "remove",
@@ -70,8 +71,8 @@ const shortcuts: [KeyboardEventInit, unknown[]][] = [
   [{ key: "Enter", code: "Enter", ...ctrl }, ["paste", { type: "PlainText" }]],
   [{ key: "c", code: "KeyC", ...ctrl }, ["paste", { type: "CopyOnly" }]],
   [{ key: "ㅊ", code: "KeyC", ...ctrl }, ["paste", { type: "CopyOnly" }]],
-  [{ key: "1", code: "Digit1", altKey: true }, ["paste", { type: "Raw" }, 0]],
-  [{ key: "9", code: "Digit9", altKey: true }, ["paste", { type: "Raw" }, 8]],
+  [{ key: "1", code: "Digit1", altKey: true }, ["pasteNumber", 0]],
+  [{ key: "9", code: "Digit9", altKey: true }, ["pasteNumber", 8]],
   [{ key: "1", code: "Digit1", ...ctrl }, ["setFilter", "all"]],
   [{ key: "2", code: "Digit2", ...ctrl }, ["setFilter", "url"]],
   [{ key: "3", code: "Digit3", ...ctrl }, ["setFilter", "code_json"]],

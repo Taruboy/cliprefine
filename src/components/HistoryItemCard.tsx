@@ -55,7 +55,7 @@ export const HistoryItemCard = memo(function HistoryItemCard({ item, isSelected,
       role="option"
       aria-selected={isSelected}
       onClick={() => select(item.id)}
-      onDoubleClick={() => paste({ type: "Raw" })}
+      onDoubleClick={() => paste({ type: "Raw" }, item.id)}
       className={`flex h-[38px] items-center gap-2.5 border-y border-l-[3px] pr-3 pl-2.5 ${look}`}
     >
       <span className="flex w-7 shrink-0 items-center justify-center">

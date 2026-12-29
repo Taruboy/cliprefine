@@ -26,7 +26,7 @@ function findShortcut(event: KeyboardEvent, input: HTMLInputElement | null): Sho
     return { run: () => (store.paletteIndex === null ? store.paste({ type: "Raw" }) : store.runPalette()) };
   }
   if (modifiers === "Alt" && digit) {
-    return { run: () => store.paste({ type: "Raw" }, digit - 1) };
+    return { run: () => store.pasteNumber(digit - 1) };
   }
   if (modifiers === "Ctrl") {
     const filter = FILTERS[digit - 1];

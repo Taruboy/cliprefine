@@ -34,7 +34,9 @@ interface ClipboardStore {
   setFilter(filter: Filter): void;
   select(id: number): void;
   move(step: 1 | -1): void;
-  paste(mode: PasteMode, index?: number): Promise<void>;
+  // The chosen item, unless another one is named.
+  paste(mode: PasteMode, id?: number): Promise<void>;
+  pasteNumber(index: number): Promise<void>;
   togglePin(): Promise<void>;
   remove(): Promise<void>;
   toggleReveal(): void;
@@ -92,6 +94,8 @@ export const useClipboardStore = create<ClipboardStore>()((set, get) => {
   let hasMore = false;
   // How far the user moved before the results arrived.
   let earlySteps = 0;
+  // What was asked for last, also while the answer is on its way.
+  let wantsReveal = false;
 
   const chosen = () => get().items.find((item) => item.id === get().selectedId);
   const fail = (error: unknown) => set({ message: { kind: "error", text: String(error) } });
@@ -132,6 +136,7 @@ export const useClipboardStore = create<ClipboardStore>()((set, get) => {
   function choose(id: number | null) {
     if (id === get().selectedId) return;
     previewNumber += 1;
+    wantsReveal = false;
     set({ selectedId: id, preview: null, isRevealed: false, paletteIndex: null, message: null });
     if (id !== null) previewing = showPreview(id, false);
   }
@@ -146,6 +151,7 @@ export const useClipboardStore = create<ClipboardStore>()((set, get) => {
       if (paletteIndex !== null) set({ paletteIndex: clamp(paletteIndex, paletteEntries(get()).length) });
     } catch (e) {
       if (number !== previewNumber) return;
+      wantsReveal = false;
       set({ paletteIndex: null });
       fail(`미리보기를 만들지 못했습니다. ${e}`);
     }
@@ -202,6 +208,7 @@ export const useClipboardStore = create<ClipboardStore>()((set, get) => {
       limit = PAGE;
       hasMore = false;
       earlySteps = 0;
+      wantsReveal = false;
       set(EMPTY);
     },
 
@@ -226,15 +233,15 @@ export const useClipboardStore = create<ClipboardStore>()((set, get) => {
       if (index >= items.length - 10) get().loadMore();
     },
 
-    async paste(mode, index) {
+    async paste(mode, named) {
       if (isPasting) return;
       isPasting = true;
       const started = session;
       try {
-        await searchDone();
+        if (named === undefined) await searchDone();
         if (session !== started) return;
-        const id = index === undefined ? get().selectedId : get().items[index]?.id;
-        if (id === null || id === undefined) return;
+        const id = named ?? get().selectedId;
+        if (id === null) return;
         set({ message: null, paletteIndex: null });
         const outcome = await invoke<PasteOutcome>("execute_paste", { id, mode });
         if (outcome === "copied" && session === started) {
@@ -247,12 +254,26 @@ export const useClipboardStore = create<ClipboardStore>()((set, get) => {
       }
     },
 
+    async pasteNumber(index) {
+      const started = session;
+      // The list may be loading again, but the number belongs to the row that is visible. Without
+      // a choice the visible rows are those of an earlier search.
+      if (get().selectedId === null) await searchDone();
+      const id = get().items[index]?.id;
+      if (session === started && id !== undefined) await get().paste({ type: "Raw" }, id);
+    },
+
     async togglePin() {
       const id = get().selectedId;
       if (id === null) return;
       set({ message: null });
-      // The list follows with the next `clipboard:updated`, here and in `remove`.
-      await invoke("toggle_pin", { id }).catch(fail);
+      try {
+        const is_pinned = await invoke<boolean>("toggle_pin", { id });
+        // The order follows with the next `clipboard:updated`, but `remove` may come first.
+        set({ items: get().items.map((item) => (item.id === id ? { ...item, is_pinned } : item)) });
+      } catch (e) {
+        fail(e);
+      }
     },
 
     async remove() {
@@ -269,10 +290,10 @@ export const useClipboardStore = create<ClipboardStore>()((set, get) => {
     toggleReveal() {
       const item = chosen();
       if (!item?.is_sensitive) return;
-      const reveal = !get().isRevealed;
-      if (!reveal) set({ preview: null, isRevealed: false });
+      wantsReveal = !wantsReveal;
+      if (!wantsReveal) set({ preview: null, isRevealed: false });
       else if (get().isCompact) get().toggleCompact();
-      previewing = showPreview(item.id, reveal);
+      previewing = showPreview(item.id, wantsReveal);
     },
 
     async copySecret(text) {

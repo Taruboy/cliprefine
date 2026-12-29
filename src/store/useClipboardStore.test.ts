@@ -95,7 +95,7 @@ test("a paste follows the newest of several searches", async () => {
   await show(item(1));
   store().setQuery("b");
   const older = last("query_history");
-  store().paste({ type: "Raw" }, 1);
+  store().pasteNumber(1);
   store().load();
   await older.answer([item(7), item(8)]);
   expect(callsOf("execute_paste")).toHaveLength(0);
@@ -378,4 +378,54 @@ test("opening the settings hides a revealed original", async () => {
   store().openSettings();
   store().reset();
   expect(store().isSettingsOpen).toBe(false);
+});
+
+test("a number means the row that was visible", async () => {
+  await show(item(1), item(2), item(3));
+  store().load();
+  store().pasteNumber(1);
+  await last("query_history").answer([item(9), item(1), item(2), item(3)]);
+  expect(callsOf("execute_paste").map((call) => call.args)).toEqual([{ id: 2, mode: { type: "Raw" } }]);
+  await last("execute_paste").answer("pasted");
+});
+
+test("a number typed after a new search means its results", async () => {
+  await show(item(1), item(2));
+  store().setQuery("b");
+  store().pasteNumber(0);
+  await settle();
+  expect(callsOf("execute_paste")).toHaveLength(0);
+  await last("query_history").answer([item(7)]);
+  expect(last("execute_paste").args.id).toBe(7);
+  await last("execute_paste").answer("pasted");
+});
+
+test("a fresh pin is asked about before deleting", async () => {
+  await show(item(1));
+  store().togglePin();
+  await last("toggle_pin").answer(true);
+  store().remove();
+  expect(callsOf("delete_item")).toHaveLength(0);
+  expect(store().message?.text).toBe("고정한 항목입니다. 한 번 더 누르면 삭제합니다.");
+});
+
+test("pressing reveal twice ends hidden", async () => {
+  await show(item(1, { is_sensitive: true }));
+  await last("get_item_preview").answer(preview(1, { is_sensitive: true }));
+  store().toggleReveal();
+  const revealing = last("get_item_preview");
+  store().toggleReveal();
+  expect(last("get_item_preview").args).toEqual({ id: 1, reveal: false });
+  await revealing.answer(preview(1, { is_sensitive: true, raw_text: "hunter2" }));
+  expect(store().preview).toBeNull();
+  await last("get_item_preview").answer(preview(1, { is_sensitive: true }));
+  expect(store()).toMatchObject({ isRevealed: false, preview: { raw_text: "항목 1" } });
+});
+
+test("a failed reveal can be tried again", async () => {
+  await show(item(1, { is_sensitive: true }));
+  store().toggleReveal();
+  await last("get_item_preview").fail("오류");
+  store().toggleReveal();
+  expect(last("get_item_preview").args).toEqual({ id: 1, reveal: true });
 });

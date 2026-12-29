@@ -3,6 +3,8 @@ name = "cliprefine"
 version = "0.1.0"
 description = "Smart clipboard refiner for Windows"
 edition = "2024"
+license = "MIT"
+repository = "https://github.com/Taruboy/cliprefine"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 

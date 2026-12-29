@@ -133,11 +133,24 @@ impl Default for Settings {
     }
 }
 
+/// The list shows at most this many.
+const MOST_ITEMS: u32 = 2000;
+const MOST_DAYS: u32 = 365;
+
 impl Settings {
-    /// Whether the app can work with every value. The list shows at most 2000 items.
+    /// The defaults, but with the highest limits.
+    pub fn keeping_the_most() -> Self {
+        Self {
+            max_items: MOST_ITEMS,
+            retention_days: MOST_DAYS,
+            ..Self::default()
+        }
+    }
+
+    /// Whether the app can work with every value.
     pub fn is_valid(&self) -> bool {
-        (100..=2000).contains(&self.max_items)
-            && (1..=365).contains(&self.retention_days)
+        (100..=MOST_ITEMS).contains(&self.max_items)
+            && (1..=MOST_DAYS).contains(&self.retention_days)
             && self.paste_delay_ms <= 1000
             && shortcut::parse(&self.shortcut).is_some()
     }

@@ -199,3 +199,15 @@ test("keeps what was entered when saving fails", async () => {
   expect(document.querySelector('[role="alert"]')?.textContent).toBe(failure);
   expect(field<HTMLSelectElement>("여는 단축키").value).toBe("Ctrl+Alt");
 });
+
+test("a screen reader hears what the clear button does", async () => {
+  const clear = button("기록 모두 지우기");
+  // A label would replace the button's own name.
+  expect(clear.labels).toHaveLength(0);
+  // Only a change inside an element that is already there is announced reliably.
+  const status = document.querySelector('[role="status"]');
+  expect(status?.textContent).toBe("");
+  await click(clear);
+  expect(status?.isConnected).toBe(true);
+  expect(status?.textContent).toBe("고정하지 않은 기록을 모두 지웁니다. 되돌릴 수 없습니다.");
+});

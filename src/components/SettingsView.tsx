@@ -23,12 +23,17 @@ const PASTE_DELAYS: [number, string][] = [
 const control = "h-7 rounded border border-muted bg-card px-1.5";
 const button = `${control} px-3 whitespace-nowrap hover:border-ink`;
 
-function Row({ label, id, note, children }: { label: string; id: string; note?: string; children: ReactNode }) {
+/** Without an `id` the control has a name of its own, which a label would replace. */
+function Row({ label, id, note, children }: { label: string; id?: string; note?: string; children: ReactNode }) {
   return (
     <div className="grid grid-cols-[104px_minmax(0,1fr)] items-start gap-3">
-      <label htmlFor={id} className="pt-1">
-        {label}
-      </label>
+      {id ? (
+        <label htmlFor={id} className="pt-1">
+          {label}
+        </label>
+      ) : (
+        <span className="pt-1">{label}</span>
+      )}
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
         {children}
         {note && <span className="text-xs text-muted">{note}</span>}
@@ -333,9 +338,8 @@ export function SettingsView() {
               )}
             </Row>
 
-            <Row label="기록" id="clear" note="고정한 항목은 남습니다.">
+            <Row label="기록" note="고정한 항목은 남습니다.">
               <button
-                id="clear"
                 type="button"
                 onClick={(event) => !isSecondClick(event) && run(clear)}
                 onBlur={() => confirming === "clear" && forget()}
@@ -349,11 +353,12 @@ export function SettingsView() {
       </div>
 
       <footer className="flex min-h-11 items-center gap-3 border-t border-line px-4 py-2">
-        {message && (
-          <p
-            role={message.kind === "error" ? "alert" : "status"}
-            className={`min-w-0 text-xs ${message.kind === "error" ? "text-removed-ink" : ""}`}
-          >
+        {/* Always there, because screen readers only follow changes inside a known element. */}
+        <p role="status" className="min-w-0 text-xs">
+          {message?.kind === "status" && message.text}
+        </p>
+        {message?.kind === "error" && (
+          <p role="alert" className="min-w-0 text-xs text-removed-ink">
             {message.text}
           </p>
         )}

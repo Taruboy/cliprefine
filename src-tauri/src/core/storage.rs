@@ -233,6 +233,12 @@ impl Storage {
         read_value(&self.conn, key)
     }
 
+    /// Also true for a value that is unreadable.
+    pub fn has_value(&self, key: &str) -> Result<bool> {
+        let sql = "SELECT EXISTS (SELECT 1 FROM app_settings WHERE key = ?1)";
+        Ok(self.conn.query_row(sql, [key], |row| row.get(0))?)
+    }
+
     pub fn set_value(&self, key: &str, value: &impl Serialize, now: i64) -> Result<()> {
         write_value(&self.conn, key, value, now)
     }

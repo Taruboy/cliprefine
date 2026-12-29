@@ -25,10 +25,15 @@ impl AppState {
     pub fn open(dir: &Path, now: i64) -> Result<(Self, Option<PathBuf>), StorageError> {
         let opened = Storage::open(dir)?;
         // Read before anything is removed: the usual limits could be lower than the chosen ones.
-        let settings = opened.storage.value(SETTINGS)?;
+        let settings = match opened.storage.value(SETTINGS)? {
+            Some(settings) if Settings::is_valid(&settings) => settings,
+            // The chosen limits are unknown, so nothing is removed that could have been kept.
+            _ if opened.storage.has_value(SETTINGS)? => Settings::keeping_the_most(),
+            _ => Settings::default(),
+        };
         let state = Self {
             storage: Mutex::new(opened.storage),
-            settings: Mutex::new(settings.filter(Settings::is_valid).unwrap_or_default()),
+            settings: Mutex::new(settings),
             images: ImageStore::new(dir),
             paused: AtomicBool::new(false),
         };
@@ -238,14 +243,22 @@ mod tests {
     #[test]
     fn broken_settings_never_cost_history() {
         let (dir, mut state) = state();
+        // Kept by the longest period, but not by the usual one.
+        let day = 86_400_000;
         for n in 0..3 {
             save_text(&state, &format!("글 {n}"), n);
         }
-        for broken in [serde_json::json!({ "max_items": 0 }), "깨짐".into()] {
+        for broken in [
+            serde_json::json!({ "max_items": 0 }),
+            serde_json::json!({ "retention_days": 365, "theme": "from a newer version" }),
+            "깨짐".into(),
+        ] {
             state.storage().set_value(SETTINGS, &broken, 4).unwrap();
             drop(state);
-            state = AppState::open(dir.path(), 5).unwrap().0;
-            assert_eq!(state.settings(), Settings::default());
+            state = AppState::open(dir.path(), 60 * day).unwrap().0;
+            let settings = state.settings();
+            assert!(settings.is_valid());
+            assert_eq!(settings.shortcut, Settings::default().shortcut);
             assert_eq!(count(&state), 3);
         }
     }
